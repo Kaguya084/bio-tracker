@@ -110,6 +110,7 @@
   .btn.a{background:linear-gradient(135deg,#d19a3e,#a8781c);box-shadow:0 4px 12px rgba(168,120,28,.28);}
   .btn.full{width:100%;}
   .btn:disabled{opacity:.55;cursor:not-allowed;transform:none;}
+  .auth-tab.on{background:linear-gradient(135deg,#c9576a,#a84054);color:#fff;}
 
   /* ---------- 进度环 ---------- */
   .hero{display:flex;align-items:center;gap:26px;flex-wrap:wrap;justify-content:center;}
@@ -1200,23 +1201,62 @@
       </div>
       <div class="card">
         <h2>☁️ 账号与同步 <span class="tag">本地优先 · 可选</span></h2>
-        <p class="hint" style="margin:0 0 14px;">未登录时数据只存本机。登录后可在 iPhone 与电脑间同步；心情日记永不上传。密码不保存在本机，由 CloudBase 官方账号体系管理。</p>
-        <div class="form-row">
-          <div class="field"><label>邮箱</label><input type="email" id="authEmail" placeholder="name@example.com" autocomplete="username"></div>
-          <div class="field"><label>密码</label><input type="password" id="authPassword" placeholder="至少 6 位" autocomplete="current-password"></div>
+        <p class="hint" style="margin:0 0 14px;">未登录时数据只存本机。登录用用户名，注册需邮箱验证码。心情日记永不上传；密码不保存在本机。</p>
+        <div style="display:flex;gap:8px;margin-bottom:14px;">
+          <button type="button" id="tabLogin" class="btn ghost auth-tab on" style="flex:1;" onclick="switchAuthTab('login')">🔑 登录</button>
+          <button type="button" id="tabRegister" class="btn ghost auth-tab" style="flex:1;" onclick="switchAuthTab('register')">📧 注册</button>
         </div>
-        <div class="form-row">
-          <div class="field" style="flex:1 1 100%;"><label>邮箱验证码（注册时先点「发验证码」，收到后填这里，再点「验证并登录」）</label>
-            <input type="text" id="authCode" placeholder="6 位数字" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></div>
+
+        <div id="paneLogin">
+          <div class="form-row">
+            <div class="field"><label>用户名</label><input type="text" id="loginUsername" placeholder="小写字母开头，6-25 位" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
+            <div class="field"><label>密码</label><input type="password" id="loginPassword" placeholder="登录密码" autocomplete="current-password"></div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
+            <button type="button" class="btn" onclick="uiLogin()">🔑 登录</button>
+            <button type="button" class="btn ghost" onclick="uiLogout()">🚪 登出</button>
+          </div>
+          <div class="form-row" id="eraseRow" style="display:none;margin-top:12px;">
+            <div class="field" style="flex:1 1 100%;"><label>输入密码确认清空云端数据（账号保留，不可重新注册，只能登录）</label>
+              <input type="password" id="erasePassword" placeholder="再次输入登录密码" autocomplete="off"></div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
+            <button type="button" class="btn ghost" onclick="toggleErase()">🧹 清空云端数据</button>
+            <button type="button" class="btn ghost" onclick="uiEraseData()" id="eraseBtn" style="display:none;">⚠️ 确认清空</button>
+          </div>
+          <div class="form-row" id="renameRow" style="display:none;margin-top:12px;">
+            <div class="field" style="flex:1 1 100%;"><label>新用户名（小写字母开头，6-25 位）</label>
+              <input type="text" id="newUsername" placeholder="新用户名" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">
+            <button type="button" class="btn ghost" onclick="toggleRename()">✏️ 修改用户名</button>
+            <button type="button" class="btn ghost" onclick="uiRename()" id="renameBtn" style="display:none;">✅ 确认改名</button>
+          </div>
         </div>
-        <div class="form-row">
+
+        <div id="paneRegister" style="display:none;">
+          <div class="form-row">
+            <div class="field"><label>用户名</label><input type="text" id="regUsername" placeholder="如 happy_2026" autocomplete="username" autocapitalize="none" spellcheck="false"></div>
+            <div class="field"><label>邮箱</label><input type="email" id="regEmail" placeholder="name@example.com" autocomplete="email" inputmode="email"></div>
+          </div>
+          <div class="form-row">
+            <div class="field"><label>密码</label><input type="password" id="regPassword" placeholder="至少 6 位" autocomplete="new-password"></div>
+            <div class="field"><label>确认密码</label><input type="password" id="regPassword2" placeholder="再次输入密码" autocomplete="new-password"></div>
+          </div>
+          <div class="form-row">
+            <div class="field" style="flex:1 1 100%;"><label>邮箱验证码</label>
+              <input type="text" id="regCode" placeholder="6 位数字" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
+            <button type="button" class="btn ghost" onclick="uiSendCode()">📧 发验证码</button>
+            <button type="button" class="btn" onclick="uiSubmitRegister()">✅ 提交注册</button>
+          </div>
+        </div>
+
+        <div class="form-row" style="margin-top:14px;">
           <div class="field"><label>状态</label><input type="text" id="syncStatus" readonly style="opacity:.75;"></div>
         </div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">
-          <button class="btn ghost" onclick="uiRegister()">📧 注册（发验证码）</button>
-          <button class="btn ghost" onclick="uiVerify()">✅ 验证并登录</button>
-          <button class="btn ghost" onclick="uiLogin()">🔑 登录</button>
-          <button class="btn ghost" onclick="uiLogout()">🚪 登出</button>
           <button class="btn ghost" onclick="uiSyncPush()">⬆️ 上传本机</button>
           <button class="btn ghost" onclick="uiSyncPull()">⬇️ 拉取云端</button>
         </div>
@@ -1258,14 +1298,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=6"></script>
-<script src="./js/core/util.js?v=6"></script>
-<script src="./js/core/bus.js?v=6"></script>
-<script src="./js/core/store.js?v=6"></script>
-<script src="./js/core/auth.js?v=6"></script>
-<script src="./js/core/sync.js?v=6"></script>
-<script src="./js/ai/guard.js?v=6"></script>
-<script src="./js/schedule/bridge.js?v=6"></script>
+<script src="./js/ai/pyverify.js?v=7"></script>
+<script src="./js/core/util.js?v=7"></script>
+<script src="./js/core/bus.js?v=7"></script>
+<script src="./js/core/store.js?v=7"></script>
+<script src="./js/core/auth.js?v=7"></script>
+<script src="./js/core/sync.js?v=7"></script>
+<script src="./js/ai/guard.js?v=7"></script>
+<script src="./js/schedule/bridge.js?v=7"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -3189,50 +3229,109 @@ function applyTheme(t){
 
 /* ---------- 账号与云同步 UI ---------- */
 function syncMsg(t){const el=document.getElementById('syncMsg');if(el)el.textContent=t;}
+const RE_USERNAME=/^[a-z][0-9a-z_-]{5,24}$/;  // 与 CloudBase signup 正则一致：首字符小写字母，总长 6-25
+function validUsername(v){return RE_USERNAME.test((v||'').trim());}
+function validEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((v||'').trim());}
+function validPassword(v){return (v||'').length>=6;}
+function validCode(v){return /^\d{6}$/.test((v||'').trim());}
+function friendlyAuthError(msg){
+  const s=String(msg||'');
+  if(/already exist|duplicate|占用|已存在|已注册/i.test(s))return '用户名或邮箱已被注册，请更换';
+  if(/verif|code|otp|验证码/i.test(s))return '验证码错误或已过期，请重新发送';
+  if(/password|密码/i.test(s))return '密码不符合要求（至少 6 位，建议含字母和数字）';
+  if(/username|用户名/i.test(s))return '用户名不合法或已被占用（小写字母开头，6-25 位）';
+  return s;
+}
 function renderSyncStatus(){
-  const st=Sync.status();
-  const statusEl=document.getElementById('syncStatus');
-  const emailEl=document.getElementById('authEmail');
-  if(emailEl&&!emailEl.value&&st.email)emailEl.value=st.email;
-  if(statusEl)statusEl.value=st.on?('已登录 · '+st.email+' · 上次 '+st.last):'未登录（纯本地）';
+  const st=Sync.status(), statusEl=document.getElementById('syncStatus');
+  const name=(typeof Auth!=='undefined'&&Auth.username)?Auth.username():'';
+  if(statusEl)statusEl.value=st.on
+    ?('已登录 · '+(name||st.email||'账号')+(name&&st.email?'（'+st.email+'）':'')+' · 上次 '+st.last)
+    :'未登录（纯本地）';
 }
-function cred(){
-  const email=(document.getElementById('authEmail').value||'').trim();
-  const password=document.getElementById('authPassword').value||'';
-  return {email,password};
+function switchAuthTab(tab){
+  const isLogin=tab==='login';
+  const pl=document.getElementById('paneLogin'),pr=document.getElementById('paneRegister');
+  if(pl)pl.style.display=isLogin?'':'none';
+  if(pr)pr.style.display=isLogin?'none':'';
+  const tl=document.getElementById('tabLogin'),tr=document.getElementById('tabRegister');
+  if(tl)tl.classList.toggle('on',isLogin);
+  if(tr)tr.classList.toggle('on',!isLogin);
+  syncMsg('');
 }
-async function uiRegister(){
-  const {email,password}=cred();
-  if(!email||!email.includes('@')){syncMsg('请先填写邮箱');return;}
-  if(password.length<6){syncMsg('密码至少 6 位');return;}
-  try{
-    const r=await Auth.register(email,password,null); // 第一步：只发验证码
-    if(r.ok){syncMsg('验证码已发往 '+email+'，请在上方验证码框填入后点「验证并登录」。');}
-    else syncMsg(r.msg);
-  }catch(e){syncMsg('注册失败：'+e.message);}
+function regCred(){
+  const g=id=>((document.getElementById(id)||{}).value||'').trim();
+  return {username:g('regUsername'),email:g('regEmail'),
+    password:(document.getElementById('regPassword')||{}).value||'',
+    password2:(document.getElementById('regPassword2')||{}).value||'',code:g('regCode')};
 }
-async function uiVerify(){
-  const {email,password}=cred();
-  const code=(document.getElementById('authCode').value||'').trim();
-  if(!code){syncMsg('请填写邮箱收到的 6 位验证码');return;}
-  try{
-    const r=await Auth.register(email,password,code);
-    if(r.ok){renderSyncStatus();syncMsg('注册成功，已登录。可点「拉取云端」同步数据。');}
-    else syncMsg(r.msg);
-  }catch(e){syncMsg('验证失败：'+e.message);}
+async function uiSendCode(){
+  const c=regCred();
+  if(!validUsername(c.username)){syncMsg('用户名不合法：小写字母开头，总长 6-25 位');return;}
+  if(!validEmail(c.email)){syncMsg('请填写正确的邮箱');return;}
+  if(!validPassword(c.password)){syncMsg('密码至少 6 位');return;}
+  if(c.password!==c.password2){syncMsg('两次输入的密码不一致');return;}
+  try{const r=await Auth.register(c.username,c.email,c.password,null);
+    syncMsg(r.ok?('验证码已发往 '+c.email+'，填入后点「提交注册」'):friendlyAuthError(r.msg));}
+  catch(e){syncMsg('发码失败：'+friendlyAuthError(e.message));}
+}
+async function uiSubmitRegister(){
+  const c=regCred();
+  if(!validUsername(c.username)){syncMsg('用户名不合法：小写字母开头，总长 6-25 位');return;}
+  if(!validEmail(c.email)){syncMsg('请填写正确的邮箱');return;}
+  if(!validPassword(c.password)){syncMsg('密码至少 6 位');return;}
+  if(c.password!==c.password2){syncMsg('两次输入的密码不一致');return;}
+  if(!validCode(c.code)){syncMsg('请填写 6 位数字验证码');return;}
+  try{const r=await Auth.register(c.username,c.email,c.password,c.code);
+    if(r.ok){renderSyncStatus();syncMsg('注册成功，已登录。以后用 '+c.username+' 登录。');}
+    else syncMsg(friendlyAuthError(r.msg));}
+  catch(e){syncMsg('注册失败：'+friendlyAuthError(e.message));}
 }
 async function uiLogin(){
-  const {email,password}=cred();
-  if(!email||!password){syncMsg('请填写邮箱与密码');return;}
-  try{
-    const r=await Auth.login(email,password);
+  const u=((document.getElementById('loginUsername')||{}).value||'').trim();
+  const p=(document.getElementById('loginPassword')||{}).value||'';
+  if(!validUsername(u)){syncMsg('请输入合法用户名（小写字母开头，6-25 位）');return;}
+  if(!p){syncMsg('请输入密码');return;}
+  try{const r=await Auth.login(u,p);
     if(r.ok){renderSyncStatus();syncMsg('登录成功，可上传/拉取数据。');}
-    else syncMsg(r.msg);
-  }catch(e){syncMsg('登录失败：'+e.message);}
+    else syncMsg(friendlyAuthError(r.msg));}
+  catch(e){syncMsg('登录失败：'+friendlyAuthError(e.message));}
 }
 async function uiLogout(){
   await Auth.signOut();renderSyncStatus();
   syncMsg('已登出，数据回到纯本地模式。');
+}
+/* 清空云端数据 / 改名（登录态下可用） */
+function toggleErase(){
+  const row=document.getElementById('eraseRow'),btn=document.getElementById('eraseBtn');
+  const show=row&&row.style.display==='none';
+  if(row)row.style.display=show?'':'none';
+  if(btn)btn.style.display=show?'':'none';
+}
+function toggleRename(){
+  const row=document.getElementById('renameRow'),btn=document.getElementById('renameBtn');
+  const show=row&&row.style.display==='none';
+  if(row)row.style.display=show?'':'none';
+  if(btn)btn.style.display=show?'':'none';
+}
+async function uiEraseData(){
+  if(!(await Auth.isOn())){syncMsg('请先登录');return;}
+  const u=Auth.username()||Auth.email(),p=(document.getElementById('erasePassword')||{}).value||'';
+  if(!u){syncMsg('本地未找到账号信息，请重新登录');return;}
+  if(!p){syncMsg('请输入密码确认');return;}
+  try{const r=await Auth.erase(u,p);
+    if(r.ok){toggleErase();renderSyncStatus();syncMsg('云端数据已清空（'+r.deleted+' 条），已登出。账号保留，请用原账号登录；不能重新注册。');}
+    else syncMsg('清空失败：'+friendlyAuthError(r.msg));}
+  catch(e){syncMsg('清空失败：'+friendlyAuthError(e.message));}
+}
+async function uiRename(){
+  if(!(await Auth.isOn())){syncMsg('请先登录');return;}
+  const nu=((document.getElementById('newUsername')||{}).value||'').trim();
+  if(!validUsername(nu)){syncMsg('新用户名不合法：小写字母开头，总长 6-25 位');return;}
+  try{const r=await Auth.rename(nu);
+    if(r.ok){toggleRename();renderSyncStatus();syncMsg('用户名已改为 '+nu+'，以后请用新用户名登录。');}
+    else syncMsg('改名失败：'+friendlyAuthError(r.msg));}
+  catch(e){syncMsg('改名失败：'+friendlyAuthError(e.message));}
 }
 async function uiSyncPush(){
   try{const r=await Sync.push();syncMsg(r.skipped?'请先登录。':('已上传 '+(r.applied||[]).length+' 条记录。'));}
@@ -3966,6 +4065,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=6"></script>
+<script src="./js/ai/pybridge.js?v=7"></script>
 </body>
 </html>

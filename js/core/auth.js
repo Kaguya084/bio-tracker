@@ -6,6 +6,7 @@
    ================================================================= */
 const LS_AUTH_EMAIL = 'bio_auth_email';
 const LS_AUTH_UID = 'bio_auth_uid';
+const LS_AUTH_USERNAME = 'bio_auth_username';
 const LS_ACCESS = 'bio_auth_access';
 const LS_REFRESH = 'bio_auth_refresh';
 const LS_EXPIRE = 'bio_auth_expire';   // access_token 到期时间（ms）
@@ -24,14 +25,19 @@ const Auth = (() => {
     return true;
   }
   function clearSession() {
-    [LS_AUTH_EMAIL, LS_AUTH_UID, LS_ACCESS, LS_REFRESH, LS_EXPIRE].forEach(k => localStorage.removeItem(k));
+    [LS_AUTH_EMAIL, LS_AUTH_UID, LS_AUTH_USERNAME, LS_ACCESS, LS_REFRESH, LS_EXPIRE, 'bio_auth_vid']
+      .forEach(k => localStorage.removeItem(k));
   }
-  async function api(op, data) {
+  async function api(op, data, withToken) {
     const base = AuthEndpoint();
     if (!base) throw new Error('云端地址未配置');
+    const headers = { 'Content-Type': 'application/json' };
+    if (withToken) {
+      const t = await token();
+      if (t) headers['Authorization'] = 'Bearer ' + t;
+    }
     const resp = await fetch(base + '/auth', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: headers,
       body: JSON.stringify(Object.assign({ op }, data || {}))
     });
     if (resp.status === 401) { clearSession(); throw new Error('登录已过期'); }
@@ -77,18 +83,19 @@ const Auth = (() => {
     Sync.setIdentityFromAuth({ uid: uid, token: token });
     if (email) localStorage.setItem(LS_AUTH_EMAIL, email);
   }
-  async function afterAuth(d, email) {
+  async function afterAuth(d, email, username) {
     const prev = localStorage.getItem(LS_AUTH_UID);
     saveSession(d);
     const u = d.sub || await uid();
     if (prev && prev !== u) clearLocalOnSwitch();
     localStorage.setItem(LS_AUTH_UID, u);
-    localStorage.setItem(LS_AUTH_EMAIL, email);
-    bindToSync(email);
+    if (email) localStorage.setItem(LS_AUTH_EMAIL, email);       // 用户名登录不覆盖邮箱
+    if (username) localStorage.setItem(LS_AUTH_USERNAME, username);
+    bindToSync(email || localStorage.getItem(LS_AUTH_EMAIL) || '');
   }
 
   /* 注册三步：send → verify → signup；code 为空时只发码 */
-  async function register(email, password, code) {
+  async function register(username, email, password, code) {
     try {
       if (!code) {
         const s = await api('send', { email });
@@ -97,18 +104,38 @@ const Auth = (() => {
       }
       const vid = localStorage.getItem('bio_auth_vid') || '';
       const v = await api('verify', { verification_id: vid, code });
-      // username 为可选字段；邮箱前缀可能以数字开头，违反正则 ^[a-z][0-9a-z_-]{5,24}$，故不传
-      const d = await api('signup', { email, password, verification_token: v.verification_token });
-      await afterAuth(d, email);
+      const d = await api('signup', {
+        email, password, verification_token: v.verification_token, username
+      });
+      await afterAuth(d, email, username);
       return { ok: true };
     } catch (e) { return { ok: false, msg: e.message }; }
   }
-  async function login(email, password) {
+  /* 登录：用注册时设置的用户名（官方文档确认 signin.username 就是用户名） */
+  async function login(username, password) {
     try {
-      const d = await api('signin', { username: email, password });
-      await afterAuth(d, email);
+      const d = await api('signin', { username, password });
+      await afterAuth(d, localStorage.getItem(LS_AUTH_EMAIL) || '', username);
       return { ok: true };
     } catch (e) { return { ok: false, msg: '登录失败：' + e.message }; }
+  }
+  /* 清空云端数据（不删账号）：需密码二次确认；成功后登出 */
+  async function erase(username, password) {
+    try {
+      // 老用户可能只有邮箱没有用户名：用邮箱作为 signin 的 username
+      const who = username || localStorage.getItem(LS_AUTH_EMAIL) || '';
+      const r = await api('purge', { username: who, password }, true);
+      await signOut();
+      return { ok: true, deleted: r && r.deleted };
+    } catch (e) { return { ok: false, msg: e.message }; }
+  }
+  /* 修改用户名：平台 POST /auth/v1/user/basic/edit，无需验证码 */
+  async function rename(newUsername) {
+    try {
+      const r = await api('rename', { username: newUsername }, true);
+      localStorage.setItem(LS_AUTH_USERNAME, newUsername);
+      return { ok: true, username: (r && r.username) || newUsername };
+    } catch (e) { return { ok: false, msg: e.message }; }
   }
   async function signOut() {
     clearSession();
@@ -123,10 +150,12 @@ const Auth = (() => {
 
   return {
     email: () => localStorage.getItem(LS_AUTH_EMAIL) || '',
+    username: () => localStorage.getItem(LS_AUTH_USERNAME) || '',
     uid: uid, token: token, session: session,
     isOn: async () => !!(await token()),
     identify: afterAuth, restore: restore,
     register: register, login: login, signOut: signOut,
+    erase: erase, rename: rename,
     clearLocalOnSwitch: clearLocalOnSwitch
   };
 })();

@@ -72,7 +72,7 @@ function authApi(method, path, body, token) {
   });
 }
 
-async function handleAuth(body) {
+async function handleAuth(body, token, uid) {
   const op = body.op;
   if (op === 'send') {
     // 发验证码：前端注册第一步
@@ -102,6 +102,28 @@ async function handleAuth(body) {
       grant_type: 'refresh_token', refresh_token: body.refresh_token, client_id: ENV_ID
     });
     return { access_token: d.access_token, refresh_token: d.refresh_token, expires_in: d.expires_in };
+  }
+  /* 以下两个 op 需登录态：handler 已验签并把 uid 传入 */
+  if (op === 'purge') {
+    if (!uid) throw Object.assign(new Error('未登录'), { status: 401 });
+    if (!body.username || !body.password) throw new Error('缺少用户名或密码');
+    // 密码二次校验：复用 signin，密码错误则拒绝清空
+    try {
+      await authApi('POST', 'signin', { username: body.username, password: body.password });
+    } catch (e) {
+      throw Object.assign(new Error('密码错误'), { status: 403 });
+    }
+    // 删除该 uid 全部同步记录（service_role 绕过 RLS）
+    const before = await pgRequest('GET', 'health_sync', 'owner_uid=eq.' + enc(uid) + '&select=id');
+    await pgRequest('DELETE', 'health_sync', 'owner_uid=eq.' + enc(uid));
+    return { deleted: Array.isArray(before) ? before.length : 0 };
+  }
+  if (op === 'rename') {
+    if (!uid || !token) throw Object.assign(new Error('未登录'), { status: 401 });
+    if (!body.username) throw new Error('缺少新用户名');
+    // 官方 API：POST /auth/v1/user/basic/edit，Bearer token + {username}
+    await authApi('POST', 'user/basic/edit', { username: body.username }, token);
+    return { username: body.username };
   }
   throw new Error('未知 auth op: ' + op);
 }
@@ -251,10 +273,18 @@ const server = http.createServer(async (req, res) => {
     if (pathname === '/' || pathname.endsWith('/health') || pathname.endsWith('/api'))
       return sendJson(res, 200, { ok: true, service: 'bio-api', auth: 'required' }, req);
 
-    // /auth 无需登录：发码/验码/注册/登录本身是获取凭证的过程
+    // /auth：send/verify/signup/signin/refresh 免登录；purge/rename 需 token（内部自行验签）
     if (pathname.endsWith('/auth')) {
       const ab = await readJsonBody(req);
-      return sendJson(res, 200, { ok: true, data: await handleAuth(ab) }, req);
+      const at = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+      let authUid = '';
+      if (at) { try { authUid = await whoAmI(at); } catch (e) { authUid = ''; } }
+      try {
+        return sendJson(res, 200, { ok: true, data: await handleAuth(ab, at, authUid) }, req);
+      } catch (e) {
+        const st = e.status || 400;
+        return sendJson(res, st, { ok: false, error: e.message || String(e) }, req);
+      }
     }
 
     // 统一鉴权：/ai 与 /sync 都必须带有效 token
