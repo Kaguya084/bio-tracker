@@ -97,7 +97,8 @@ const Auth = (() => {
       }
       const vid = localStorage.getItem('bio_auth_vid') || '';
       const v = await api('verify', { verification_id: vid, code });
-      const d = await api('signup', { email, password, verification_token: v.verification_token, username: email.split('@')[0] });
+      // username 为可选字段；邮箱前缀可能以数字开头，违反正则 ^[a-z][0-9a-z_-]{5,24}$，故不传
+      const d = await api('signup', { email, password, verification_token: v.verification_token });
       await afterAuth(d, email);
       return { ok: true };
     } catch (e) { return { ok: false, msg: e.message }; }
