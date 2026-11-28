@@ -723,7 +723,15 @@
             <div class="field"><label>&nbsp;</label>
               <button class="btn full" onclick="addPhotoFood()">加入今日</button></div>
           </div>
-          <p class="hint">识别在浏览器本地完成，首次拍照需联网加载 AI 模型；无法加载时会自动切换为点选食物，同样一键出热量。热量为常见食物每 100g 参考估算值。</p>
+          <div class="form-row" style="margin-top:12px;">
+            <div class="field" style="flex:1 1 100%;"><label>DeepSeek API Key（你自己的，识图用）</label>
+              <input type="password" id="aiKeyInput" placeholder="sk-..." autocomplete="off" spellcheck="false"></div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px;">
+            <button type="button" class="btn ghost" style="font-size:12.5px;padding:6px;" onclick="uiSaveAiKey()">💾 保存 Key</button>
+            <button type="button" class="btn ghost" style="font-size:12.5px;padding:6px;" onclick="uiClearAiKey()">🗑 清除 Key</button>
+          </div>
+          <p class="hint">识图用 DeepSeek 视觉模型，需填你自己的 API Key（<a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">申请地址</a>），费用由你的 DeepSeek 账户承担。Key 只存本机浏览器，<b>严禁在公用设备填写</b>；无 Key 或识别失败时自动切换为点选。详见工作区《AI识图_APIKey使用说明.md》。</p>
           <button class="btn ghost full" style="margin-top:10px;font-size:12.5px;padding:6px;"
                   onclick="toggleManualFood()">✏️ 识别不准？手动补录</button>
         </div>
@@ -1298,14 +1306,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=10"></script>
-<script src="./js/core/util.js?v=10"></script>
-<script src="./js/core/bus.js?v=10"></script>
-<script src="./js/core/store.js?v=10"></script>
-<script src="./js/core/auth.js?v=10"></script>
-<script src="./js/core/sync.js?v=10"></script>
-<script src="./js/ai/guard.js?v=10"></script>
-<script src="./js/schedule/bridge.js?v=10"></script>
+<script src="./js/ai/pyverify.js?v=11"></script>
+<script src="./js/core/util.js?v=11"></script>
+<script src="./js/core/bus.js?v=11"></script>
+<script src="./js/core/store.js?v=11"></script>
+<script src="./js/core/auth.js?v=11"></script>
+<script src="./js/core/sync.js?v=11"></script>
+<script src="./js/ai/guard.js?v=11"></script>
+<script src="./js/schedule/bridge.js?v=11"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -3432,9 +3440,10 @@ function renderOverview(){
 
 /* ---------- 统一渲染 ---------- */
 /* =================================================================
-   5.5 拍照识热量（浏览器端 AI 识别 + 本地食物热量库）
+   5.5 拍照识热量（DeepSeek 视觉模型 + 本地兜底词表）
    ================================================================= */
-let camFood=null, camModelPromise=null;
+let camFood=null, camCandidatesCache={};
+const AI_KEY_LS='bio_deepseek_key';
 const AI_EXTRA={
   '披萨':{n:'披萨',k:266,p:11,c:33,f:10,g:150},
   '汉堡':{n:'汉堡',k:250,p:13,c:30,f:9,g:150},
@@ -3443,39 +3452,82 @@ const AI_EXTRA={
   '菠萝':{n:'菠萝',k:44,p:0.5,c:10.8,f:0.1,g:150},
   '薯条':{n:'薯条',k:312,p:3.4,c:41,f:15,g:100},
 };
-/* ImageNet 常见食物类别 → 中文食物名 */
-const AI_KW=[
-  ['pizza','披萨'],['hamburger|burger|cheeseburger','汉堡'],['hotdog|hot dog','热狗'],
-  ['banana','香蕉'],['apple|granny smith','苹果'],['orange|tangerine','橙子'],
-  ['strawberry','草莓'],['pineapple','菠萝'],['watermelon','西瓜'],['grape','葡萄'],
-  ['lemon','橙子'],['fig','猕猴桃'],
-  ['corn','玉米'],['broccoli','西兰花'],['cauliflower','西兰花'],
-  ['cucumber','黄瓜'],['tomato','番茄'],['mushroom','香菇'],['carrot','胡萝卜'],
-  ['potato','土豆'],['sweet potato','红薯'],['french fries|fries','薯条'],
-  ['egg','鸡蛋'],['bagel|pretzel|french loaf|loaf','全麦面包'],['croissant','蛋糕'],
-  ['ice cream|ice lolly','冰淇淋'],['chocolate','巧克力'],['cake|tiramisu|trifle','蛋糕'],
-  ['coffee|espresso|cappuccino|latte','拿铁'],['cola','可乐'],['beer','啤酒'],
-  ['milk','牛奶'],['yogurt','无糖酸奶'],['dough','馒头'],['waffle','蛋糕'],
-];
 const CAM_FALLBACK=['白米饭','煮面条','馒头','鸡蛋','鸡胸肉','西兰花','苹果','香蕉','牛奶','披萨','汉堡','蛋糕','奶茶（全糖）'];
 function findFood(name){return ALLFOODS().find(f=>f.n===name)||AI_EXTRA[name]||null;}
-function loadScript(src){
-  return new Promise((res,rej)=>{
-    const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=rej;
-    document.head.appendChild(s);
-  });
+
+/* DeepSeek 视觉识别 system prompt：强制结构化 JSON，避免文字废话 */
+const PROMPT_VISION=`你是营养识别助手。分析图片中的食物，只输出一个 \`\`\`json 代码块，不要任何其他文字。
+格式：{"candidates":[{"n":"食物名","k":每100g千卡,"p":每100g蛋白g,"c":每100g碳水g,"f":每100g脂肪g,"g":这份的估计克数,"confidence":0到1,"note":"判断依据"}]}
+规则：
+1. k/p/c/f 一律是"每100g"的营养值，g 是你对图中这一份的克数估计。
+2. 最多给 3 个候选，按可能性排序；看不清就降低 confidence 并多给候选。
+3. n 用常见中文食物名；复合菜（如宫保鸡丁）请拆成主要成分分别列出，或整体命名并说明。
+4. 数值必须是合理范围的数字，不要写 null 或文字描述。`;
+
+/* Key 管理：只存本机 localStorage，绝不上传云端 */
+function uiSaveAiKey(){
+  const v=(document.getElementById('aiKeyInput').value||'').trim();
+  if(!v){alert('请先填入 DeepSeek API Key');return;}
+  try{localStorage.setItem(AI_KEY_LS,v);alert('Key 已保存到本机浏览器（请勿在公用设备使用）');}
+  catch(e){alert('保存失败：'+e.message);}
 }
-function withTimeout(p,ms){
-  return Promise.race([p,new Promise((_,rej)=>setTimeout(()=>rej(new Error('timeout')),ms))]);
+function uiClearAiKey(){
+  localStorage.removeItem(AI_KEY_LS);
+  const el=document.getElementById('aiKeyInput');if(el)el.value='';
+  alert('Key 已从本机清除');
 }
-function getCamModel(){
-  if(camModelPromise)return camModelPromise;
-  camModelPromise=(async()=>{
-    if(!window.tf)await withTimeout(loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js'),15000);
-    if(!window.mobilenet)await withTimeout(loadScript('https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet@2.1.1/dist/mobilenet.min.js'),15000);
-    return await withTimeout(window.mobilenet.load({version:2,alpha:0.5}),20000);
-  })().catch(e=>{camModelPromise=null;throw e;});
-  return camModelPromise;
+function getAiKey(){try{return (localStorage.getItem(AI_KEY_LS)||'').trim();}catch(e){return '';}}
+
+/* 前端图片压缩：长边 ≤1280、JPEG 0.75，兼容 iOS 照片旋转 */
+async function compressImageToBase64(file,maxSide=1280,quality=0.75){
+  let bmp;
+  try{bmp=await createImageBitmap(file,{imageOrientation:'from-image'});}
+  catch(e){bmp=await createImageBitmap(file);} // 老 iOS 降级：不自动纠旋转
+  const scale=Math.min(1,maxSide/Math.max(bmp.width,bmp.height));
+  const w=Math.max(1,Math.round(bmp.width*scale)),h=Math.max(1,Math.round(bmp.height*scale));
+  const cv=document.createElement('canvas');cv.width=w;cv.height=h;
+  cv.getContext('2d').drawImage(bmp,0,0,w,h);
+  if(bmp.close)bmp.close();
+  const dataUrl=cv.toDataURL('image/jpeg',quality);
+  return dataUrl.slice(dataUrl.indexOf(',')+1); // 去掉 data:image/jpeg;base64, 前缀
+}
+
+/* 直连 DeepSeek 视觉模型（不走云函数：零资源点、不受 3s 超时限制） */
+async function callVisionAI(imageBase64){
+  const key=getAiKey();
+  if(!key)throw new Error('未填写 DeepSeek API Key');
+  const body={
+    model:'deepseek-flash',
+    messages:[
+      {role:'system',content:PROMPT_VISION},
+      {role:'user',content:[
+        {type:'text',text:'识别图中的食物并给出营养估计'},
+        {type:'image_url',image_url:{url:'data:image/jpeg;base64,'+imageBase64,detail:'low'}}
+      ]}
+    ],
+    temperature:0.3
+  };
+  const ctl=new AbortController();
+  const timer=setTimeout(()=>ctl.abort(),40000);
+  try{
+    const resp=await fetch('https://api.deepseek.com/chat/completions',{
+      method:'POST',signal:ctl.signal,
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+      body:JSON.stringify(body)
+    });
+    if(resp.status===401)throw new Error('Key 无效或已过期，请重新填写');
+    if(resp.status===402)throw new Error('DeepSeek 账户余额不足，请充值');
+    if(resp.status===429)throw new Error('请求过于频繁，请稍后再试');
+    if(!resp.ok)throw new Error('识别服务异常（HTTP '+resp.status+'）');
+    const data=await resp.json();
+    const text=data&&data.choices&&data.choices[0]&&data.choices[0].message&&data.choices[0].message.content;
+    if(!text)throw new Error('识别服务未返回内容');
+    return text;
+  }catch(e){
+    if(e.name==='AbortError')throw new Error('识别超时，请重试或手动补录');
+    if(e.message.indexOf('Failed to fetch')>=0)throw new Error('网络异常，请检查连接');
+    throw e;
+  }finally{clearTimeout(timer);}
 }
 function onFoodPhoto(ev){
   const f=ev.target.files&&ev.target.files[0];if(!f)return;
@@ -3483,32 +3535,55 @@ function onFoodPhoto(ev){
   img.src=URL.createObjectURL(f);img.classList.remove('hide');
   document.getElementById('camHint').classList.add('hide');
   const st=document.getElementById('camStatus');
-  st.className='cam-status';st.textContent='⏳ 正在加载识别模型并分析照片…';
+  st.className='cam-status';st.textContent='🔍 正在压缩照片并调用 AI 识别…';
   document.getElementById('camResult').classList.add('hide');
   document.getElementById('camCandidates').classList.add('hide');
-  camFood=null;
-  img.onload=async()=>{
+  camFood=null;camCandidatesCache={};
+  (async()=>{
     try{
-      const model=await getCamModel();
-      st.textContent='🔍 正在识别照片中的食物…';
-      const preds=await model.classify(img,5);
+      if(!getAiKey()){
+        showCamCandidates(CAM_FALLBACK,'未填写 DeepSeek API Key，已切换为点选模式（可在下方填写 Key）');
+        return;
+      }
+      const b64=await compressImageToBase64(f);
+      st.textContent='🤖 AI 正在分析食物与估算热量，约需 5–15 秒…';
+      const raw=await callVisionAI(b64);
+      const obj=extractJsonFromText(raw);
+      const list=(obj&&obj.candidates)||[];
+      if(!Array.isArray(list)||!list.length)throw new Error('AI 未返回有效候选');
+      // 缓存候选对象，pickCamFood 直接取用（不查本地表）
+      camCandidatesCache={};
       const names=[];
-      preds.forEach(p=>{
-        const cls=(p.className||'').toLowerCase();
-        const hit=AI_KW.find(([kw])=>new RegExp(kw,'i').test(cls));
-        if(hit&&!names.includes(hit[1]))names.push(hit[1]);
+      list.slice(0,3).forEach(c=>{
+        if(!c||!c.n)return;
+        const name=String(c.n);
+        const food={
+          n:name,
+          k:Math.max(0,Number(c.k)||0),
+          p:Math.max(0,Number(c.p)||0),
+          c:Math.max(0,Number(c.c)||0),
+          f:Math.max(0,Number(c.f)||0),
+          g:Math.max(1,Number(c.g)||100)
+        };
+        if(!food.k){ // 数值缺失 → 回退本地表
+          const local=findFood(name);
+          if(local){food.k=local.k;food.p=local.p;food.c=local.c;food.f=local.f;food.g=local.g||food.g;}
+        }
+        if(!food.k)return;
+        camCandidatesCache[name]=food;names.push(name);
       });
-      const top=preds[0]?`${preds[0].className}（置信度 ${(preds[0].probability*100).toFixed(0)}%）`:'未知';
-      if(names.length)showCamCandidates(names,`AI 判断为「${top}」，请确认食物`);
-      else showCamCandidates(CAM_FALLBACK,`未匹配到具体食物（模型判断为「${top}」），点选一下即可`);
+      if(!names.length)throw new Error('AI 返回的候选无法解析');
+      const top=list[0];
+      const note=top&&top.note?`（${String(top.note).slice(0,30)}）`:'';
+      showCamCandidates(names,'AI 识别完成'+note+'，请确认食物与分量');
     }catch(e){
-      showCamCandidates(CAM_FALLBACK,'AI 模型未能加载（可能无网络），已切换为点选模式');
+      showCamCandidates(CAM_FALLBACK,'识别失败：'+e.message+'，已切换为点选模式');
     }
-  };
+  })();
 }
 function showCamCandidates(names,status){
   const box=document.getElementById('camCandidates');
-  box.innerHTML=names.map((n,i)=>`<button class="cam-chip${i===0?' on':''}" onclick="pickCamFood(this,'${n}')">${n}</button>`).join('');
+  box.innerHTML=names.map((n,i)=>`<button class="cam-chip${i===0?' on':''}" onclick="pickCamFood(this,'${String(n).replace(/'/g,"\\'")}')">${jesc(n)}</button>`).join('');
   box.classList.remove('hide');
   document.getElementById('camStatus').textContent=status;
   pickCamFood(box.querySelector('.cam-chip'),names[0]);
@@ -3516,7 +3591,7 @@ function showCamCandidates(names,status){
 function pickCamFood(btn,name){
   document.querySelectorAll('.cam-chip').forEach(b=>b.classList.remove('on'));
   if(btn)btn.classList.add('on');
-  camFood=findFood(name);
+  camFood=camCandidatesCache[name]||findFood(name); // AI 候选优先，本地表兜底
   if(!camFood){document.getElementById('camResult').classList.add('hide');return;}
   document.getElementById('camGram').value=camFood.g||100;
   updateCamResult();
@@ -4077,6 +4152,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=10"></script>
+<script src="./js/ai/pybridge.js?v=11"></script>
 </body>
 </html>
