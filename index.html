@@ -1298,14 +1298,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=9"></script>
-<script src="./js/core/util.js?v=9"></script>
-<script src="./js/core/bus.js?v=9"></script>
-<script src="./js/core/store.js?v=9"></script>
-<script src="./js/core/auth.js?v=9"></script>
-<script src="./js/core/sync.js?v=9"></script>
-<script src="./js/ai/guard.js?v=9"></script>
-<script src="./js/schedule/bridge.js?v=9"></script>
+<script src="./js/ai/pyverify.js?v=10"></script>
+<script src="./js/core/util.js?v=10"></script>
+<script src="./js/core/bus.js?v=10"></script>
+<script src="./js/core/store.js?v=10"></script>
+<script src="./js/core/auth.js?v=10"></script>
+<script src="./js/core/sync.js?v=10"></script>
+<script src="./js/ai/guard.js?v=10"></script>
+<script src="./js/schedule/bridge.js?v=10"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -2548,9 +2548,10 @@ function spReviseActions(plan, feedbacks, profile){
 function spMockAdvise(profile, summary){
   const actions=spBuildActions(profile);
   const c=summary.coverage;
+  const perTxt=profile.available_min_per_session||30, daysTxt=profile.available_days_per_week||4; // 空画像兜底，与 AI 层一致
   const lines=[
     '### 结合你的情况',
-    '- 可投入时间：每次约 '+profile.available_min_per_session+' 分钟，每周约 '+profile.available_days_per_week+' 天。',
+    '- 可投入时间：每次约 '+perTxt+' 分钟，每周约 '+daysTxt+' 天。',
     '- 场地：'+((profile.places||[]).join('、')||'操场')+'；偏好 '+((profile.preferred_types||[]).join('、')||'快走')+'；不选择 '+((profile.disliked_types||[]).join('、')||'（无）')+'。',
     '- 近期有效记录覆盖 '+c.days_with_valid_record+'/'+c.total_days+' 天（'+Math.round(c.coverage_ratio*100)+'%），建议按下面的安排起步。',
     '', '### 这一周的两件事'
@@ -2560,13 +2561,13 @@ function spMockAdvise(profile, summary){
   });
   lines.push('', '### 为什么这样安排');
   lines.push('- 避开了你标注的忙碌时段（'+((profile.busy_slots||[]).join('、')||'无')+'），落在校园里容易执行的空档。');
-  lines.push('- 每次时长按你能投入的 '+profile.available_min_per_session+' 分钟设定，不做需要额外通勤的安排。');
+  lines.push('- 每次时长按你能投入的 '+perTxt+' 分钟设定，不做需要额外通勤的安排。');
   const data = {
     actions,
     basis: Object.assign({}, profile),
     reason: [
       '避开了忙碌时段（' + ((profile.busy_slots||[]).join('、')||'无') + '）',
-      '每次时长按 ' + profile.available_min_per_session + ' 分钟设定，无需额外通勤'
+      '每次时长按 ' + perTxt + ' 分钟设定，无需额外通勤'
     ]
   };
   return {ok:true, mode:'mock', text:lines.join('\n'), actions, data};
@@ -2725,16 +2726,18 @@ function renderSport(){
 }
 
 /* ---------- 个人档案 ---------- */
+/* 初始画像为空（K 决定）：无痕/首次打开时不预置任何假数据；
+   AI 建议层 spBuildActions / buildInsight 已有通用兜底，空画像不会崩坏。 */
 const SP_DEFAULT_PROFILE={
-  name:'', goal:'缓解久坐疲劳', available_min_per_session:30, available_days_per_week:4,
-  preferred_types:['跑步','快走'], disliked_types:['游泳'],
-  places:['操场','宿舍'], busy_slots:['周一三五上午']
+  name:'', goal:'', available_min_per_session:'', available_days_per_week:'',
+  preferred_types:[], disliked_types:[],
+  places:[], busy_slots:[]
 };
 function loadProfile(){
   if(!DB.sportProfile) DB.sportProfile=Object.assign({},SP_DEFAULT_PROFILE);
   const p=DB.sportProfile;
-  const ids=[['pfName',p.name||''],['pfGoal',p.goal||'缓解久坐疲劳'],['pfPer',p.available_min_per_session],
-    ['pfDays',p.available_days_per_week],['pfLiked',(p.preferred_types||[]).join(', ')],
+  const ids=[['pfName',p.name||''],['pfGoal',p.goal||''],['pfPer',p.available_min_per_session??''],
+    ['pfDays',p.available_days_per_week??''],['pfLiked',(p.preferred_types||[]).join(', ')],
     ['pfDisliked',(p.disliked_types||[]).join(', ')],['pfPlaces',(p.places||[]).join(', ')],
     ['pfBusy',(p.busy_slots||[]).join(', ')]];
   ids.forEach(([id,v])=>{const el=document.getElementById(id); if(el) el.value=v;});
@@ -4074,6 +4077,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=9"></script>
+<script src="./js/ai/pybridge.js?v=10"></script>
 </body>
 </html>
