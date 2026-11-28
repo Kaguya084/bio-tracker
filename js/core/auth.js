@@ -20,7 +20,7 @@ const Auth = (() => {
     if (d.refresh_token) localStorage.setItem(LS_REFRESH, d.refresh_token);
     const expire = Number(d.expires_in || 7200);
     localStorage.setItem(LS_EXPIRE, String(now + Math.max(60, expire - 120) * 1000)); // 提前 2 分钟过期
-    if (d.sub) localStorage.setItem(LS_UID, d.sub);
+    if (d.sub) localStorage.setItem(LS_AUTH_UID, d.sub);
     return true;
   }
   function clearSession() {
@@ -54,7 +54,7 @@ const Auth = (() => {
     } catch (e) { clearSession(); }
     return '';
   }
-  async function uid() { return localStorage.getItem(LS_UID) || ''; }
+  async function uid() { return localStorage.getItem(LS_AUTH_UID) || ''; }
   async function session() { return (await token()) ? { user: { id: await uid() } } : null; }
 
   function clearLocalOnSwitch() {
@@ -78,11 +78,11 @@ const Auth = (() => {
     if (email) localStorage.setItem(LS_AUTH_EMAIL, email);
   }
   async function afterAuth(d, email) {
-    const prev = localStorage.getItem(LS_UID);
+    const prev = localStorage.getItem(LS_AUTH_UID);
     saveSession(d);
     const u = d.sub || await uid();
     if (prev && prev !== u) clearLocalOnSwitch();
-    localStorage.setItem(LS_UID, u);
+    localStorage.setItem(LS_AUTH_UID, u);
     localStorage.setItem(LS_AUTH_EMAIL, email);
     bindToSync(email);
   }
