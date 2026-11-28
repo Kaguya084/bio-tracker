@@ -24,7 +24,11 @@ const Sync = (() => {
   const clearIdentity = () => { identity = null; };
 
   /* 可同步的桶；journal 明确排除 */
-  const SYNC_BUCKETS = ['water', 'sleep', 'diet', 'ex', 'steps', 'foods', 'sportProfile', 'sportPlans', 'sportFeedbacks'];
+  const SYNC_BUCKETS = ['water', 'sleep', 'diet', 'ex', 'steps', 'foods', 'sportProfile', 'sportPlans', 'sportFeedbacks', 'bodyProfile'];
+
+  /* bodyProfile 是虚拟桶：只同步身体特征 6 项，其余 settings（主题/提醒/杯量等）保持本机。
+     业务代码仍读写 DB.settings，同步层做双向映射，避免改动 100+ 调用点。 */
+  const BODY_KEYS = ['weight', 'height', 'age', 'sex', 'act', 'adj'];
 
   /* 稳定序列化：键序固定，避免对象键顺序抖动被误判为"内容变化" */
   function stableStr(v) {
@@ -42,7 +46,10 @@ const Sync = (() => {
     const out = [];
     const now = Date.now();
     SYNC_BUCKETS.forEach(bucket => {
-      const val = DB[bucket];
+      // 虚拟桶 bodyProfile：从 DB.settings 抽取身体特征，业务代码无需改动
+      const val = bucket === 'bodyProfile'
+        ? BODY_KEYS.reduce((o, k) => { o[k] = DB.settings[k]; return o; }, {})
+        : DB[bucket];
       if (val == null) return;
       const emit = (key, payload) => {
         const tkey = 'bio_ts_' + bucket + '_' + key;
@@ -73,7 +80,11 @@ const Sync = (() => {
       const cur = DB[r.bucket];
       const oldTs = +(localStorage.getItem('bio_ts_' + r.bucket + '_' + r.rec_key) || 0);
       if (r.updated_at <= oldTs) return;
-      if (cur && typeof cur === 'object' && !Array.isArray(cur)) {
+      if (r.bucket === 'bodyProfile') {
+        // 虚拟桶：云端身体特征写回 DB.settings，不动主题/提醒等本机偏好
+        const p = r.payload || {};
+        BODY_KEYS.forEach(k => { if (p[k] !== undefined) DB.settings[k] = p[k]; });
+      } else if (cur && typeof cur === 'object' && !Array.isArray(cur)) {
         if (r.deleted) delete cur[r.rec_key];
         else cur[r.rec_key] = r.payload;
       } else {
