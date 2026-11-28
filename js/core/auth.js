@@ -80,7 +80,7 @@ const Auth = (() => {
   }
   function bindToSync(email) {
     if (typeof Sync === 'undefined') return;
-    Sync.setIdentityFromAuth({ uid: uid, token: token });
+    Sync.setIdentityFromAuth({ getUid: uid, getToken: token });
     if (email) localStorage.setItem(LS_AUTH_EMAIL, email);
   }
   async function afterAuth(d, email, username) {
