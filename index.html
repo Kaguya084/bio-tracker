@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>校园健康助手 · 喝水 · 饮食 · 睡眠 · 运动 · 日程</title>
+<title>校园健康助手 · 喝水 · 饮食 · 睡眠 · 运动</title>
 <!-- PyScript：浏览器内 Python（计算思维课程作业）；版本锁死，不用 latest -->
 <link rel="stylesheet" href="https://pyscript.net/releases/2026.7.3/core.css">
 <script type="module" src="https://pyscript.net/releases/2026.7.3/core.js"></script>
@@ -255,15 +255,6 @@
   .hint{font-size:11.5px;color:#9c8f90;margin-top:8px;line-height:1.75;}
   .pill{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11px;
     background:rgba(255,255,255,.7);color:var(--ink-soft);margin:2px 4px 2px 0;}
-
-  /* ---------- 日程 iframe ---------- */
-  .schedule-frame{width:100%;border:1px solid rgba(255,255,255,.72);border-radius:var(--radius);
-    background:#fff;overflow:hidden;box-shadow:0 10px 30px rgba(120,85,60,.13);}
-  .schedule-frame iframe{display:block;width:100%;height:calc(100vh - 210px);min-height:640px;border:0;}
-  .schedule-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;
-    font-size:12.5px;color:var(--ink-soft);}
-  .schedule-bar a{color:var(--rose);text-decoration:none;font-weight:600;}
-  .schedule-bar a:hover{text-decoration:underline;}
 
   /* ---------- AI / 硬规则 ---------- */
   .ai-output{margin-top:14px;padding:16px 18px;border-radius:15px;
@@ -543,7 +534,7 @@
     </div>
     <div><h1>校园健康助手</h1></div>
   </header>
-  <p class="subtitle">喝水 · 饮食 · 睡眠 · 运动 · 日程 —— 把每天的生活记录，变成看得懂的变化和做得到的小行动</p>
+  <p class="subtitle">喝水 · 饮食 · 睡眠 · 运动 —— 把每天的生活记录，变成看得懂的变化和做得到的小行动</p>
 
   <div class="tabs">
     <div class="tab on" data-p="home">🏠 首页</div>
@@ -551,7 +542,6 @@
     <div class="tab" data-p="diet">🍽 饮食</div>
     <div class="tab" data-p="water">💧 喝水</div>
     <div class="tab" data-p="sleep">😴 睡眠</div>
-    <div class="tab" data-p="schedule">📅 日程</div>
     <div class="tab" data-p="journal">😊 心情</div>
     <div class="tab" data-p="overview">📊 总览与建议</div>
     <div class="tab" data-p="setting">⚙️ 设置</div>
@@ -1057,27 +1047,6 @@
     </div>
   </div>
 
-  <!-- ============ 日程（外部站点，本地文件仅作离线备份） ============ -->
-  <div class="page" id="p-schedule">
-    <div class="schedule-bar">
-      <span>📅 校园日程助手 · 独立部署版</span>
-      <span style="margin-left:auto;">
-        <a href="https://kaguya084.github.io/Time_Table/" target="_blank" rel="noopener">在新窗口打开 ↗</a>
-      </span>
-    </div>
-    <div class="schedule-frame">
-      <!-- 跨源嵌入：不授予 allow-same-origin（跨源下无意义且更保守），保留脚本/表单/下载/弹窗能力 -->
-      <iframe src="https://kaguya084.github.io/Time_Table/" title="校园日程助手"
-              loading="lazy" referrerpolicy="no-referrer"
-              sandbox="allow-scripts allow-forms allow-popups allow-downloads allow-modals"></iframe>
-    </div>
-    <p class="hint" style="margin-top:12px;">
-      日程助手为<strong>独立部署的外部站点</strong>，课表与事项数据保存在该站点域名下的 localStorage 中，与本页健康数据物理隔离、互不读取。<br>
-      <strong>数据流转：</strong>在「运动」页生成行动建议后点「复制日程 JSON」，到日程页的「解析并预览」输入框粘贴，确认后导出 .ics 导入 iPhone 日历。<br>
-      <strong>⚠️ 离线兜底：</strong>若公网不可达，点击右上角链接无法加载时，可在本文件夹直接双击 <code>Time_Table.html</code>（已随项目保留的离线备份）独立使用，功能一致但数据不互通。
-    </p>
-  </div>
-
   <!-- ============ 心情检测：每日心情 / 重要事情 / 评估 / 月度曲线 ============ -->
   <div class="page" id="p-journal">
     <div class="grid g2">
@@ -1306,14 +1275,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=12"></script>
-<script src="./js/core/util.js?v=12"></script>
-<script src="./js/core/bus.js?v=12"></script>
-<script src="./js/core/store.js?v=12"></script>
-<script src="./js/core/auth.js?v=12"></script>
-<script src="./js/core/sync.js?v=12"></script>
-<script src="./js/ai/guard.js?v=12"></script>
-<script src="./js/schedule/bridge.js?v=12"></script>
+<script src="./js/ai/pyverify.js?v=13"></script>
+<script src="./js/core/util.js?v=13"></script>
+<script src="./js/core/bus.js?v=13"></script>
+<script src="./js/core/store.js?v=13"></script>
+<script src="./js/core/auth.js?v=13"></script>
+<script src="./js/core/sync.js?v=13"></script>
+<script src="./js/ai/guard.js?v=13"></script>
+<script src="./js/schedule/bridge.js?v=13"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -2386,21 +2355,19 @@ function renderAIResult(res, mountEl, opts){
   let html = '<div class="ai-output">' + mdToHtml(res.text) + '</div>';
   if(opts.extraHtml) html += opts.extraHtml;
 
-  // ====== 场景 1：有 actions（行动建议 / 调整建议）→ 只生成兼容网页1的日程 JSON ======
+  // ====== 场景 1：有 actions（行动建议 / 调整建议）→ 导出 .ics 到 iPhone 日历 ======
   if(res.actions && res.actions.length > 0){
     const importJson = actionsToScheduleJson(res.actions);
     const importId = 'import-' + Math.random().toString(36).slice(2,9);
+    const icsId = 'ics-' + importId;
+    window['__ics_' + importId] = res.actions;  // 暂存本次 actions，供按钮读取
     const len = importJson.length;
-    const isLong = len > 4000;
     
     html += '<div class="ai-json-bar" style="margin-top:16px; border-top:1px dashed rgba(0,0,0,.08); padding-top:12px;">'
-      + '<span style="font-size:12.5px; color:var(--amber); font-weight:600;">👉 兼容日程页 JSON</span>'
-      + '<button class="btn ghost ai-json-copy" data-src="' + importId + '" style="border-color:var(--amber); color:var(--amber);">复制日程 JSON</button>'
+      + '<span style="font-size:12.5px; color:var(--amber); font-weight:600;">👉 导出到日历</span>'
+      + '<button class="btn ai-ics-dl" data-ics="' + icsId + '" style="border-color:var(--rose); color:var(--rose);">📅 导出 .ics</button>'
       + '<button class="btn ghost ai-json-toggle" data-target="' + importId + '" data-open="false" data-label="日程 JSON" data-badge="('+res.actions.length+' 项)">查看日程 JSON</button>'
-      + (isLong ? '<button class="btn ghost ai-json-dl" data-src="' + importId + '">下载 .json</button>' : '')
-      + '<span class="' + (isLong ? 'ai-json-warn' : 'ai-json-len') + '">'
-      +   (isLong ? '较长（' + len + ' 字符）' : len + ' 字符')
-      + '</span>'
+      + '<span class="ai-json-len">' + res.actions.length + ' 项安排</span>'
       + '</div>'
       + '<pre class="ai-json-wrap hide" id="' + importId + '" style="background:rgba(255,248,235,.9); color:#6b4c1a; border:1px solid rgba(201,138,46,.3);">' + escapeHtml(importJson) + '</pre>';
   } 
@@ -2431,13 +2398,6 @@ function renderAIResult(res, mountEl, opts){
     };
   });
   
-  mountEl.querySelectorAll('.ai-json-copy').forEach(btn=>{
-    btn.onclick = ()=>{
-      const pre = document.getElementById(btn.getAttribute('data-src'));
-      if(pre) copyToClipboard(pre.textContent, btn);
-    };
-  });
-  
   mountEl.querySelectorAll('.ai-json-dl').forEach(btn=>{
     btn.onclick = ()=>{
       const pre = document.getElementById(btn.getAttribute('data-src'));
@@ -2450,6 +2410,72 @@ function renderAIResult(res, mountEl, opts){
       setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
     };
   });
+
+  // 导出 .ics：直接用本次 actions 生成日历文件，不依赖外部日程站
+  mountEl.querySelectorAll('.ai-ics-dl').forEach(btn=>{
+    btn.onclick = ()=>{
+      const key = btn.getAttribute('data-ics');
+      const acts = window['__ics_' + (key||'').replace(/^ics-/, '')];
+      if(!Array.isArray(acts)||!acts.length){alert('没有可导出的日程安排');return;}
+      try{
+        downloadICS(acts);
+        const old=btn.textContent;btn.textContent='✅ 已导出';
+        setTimeout(()=>btn.textContent=old,1800);
+      }catch(e){alert('导出失败：'+e.message);}
+    };
+  });
+}
+
+/* ---------- 自包含 ICS 生成器（替代外部日程站，只导出 AI 行动建议） ---------- */
+function downloadICS(actions){
+  const esc=s=>String(s==null?'':s).replace(/([,;\\])/g,'\\$1').replace(/\r?\n/g,'\\n');
+  const p2=n=>('0'+n).slice(-2);
+  const dayMap={'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'日':0,'天':0};
+  // 本地 UTC+8 日期+时刻 → UTC 时间戳（ics 要求 Z 结尾）
+  const stamp=(d,hhmm)=>{
+    const [h,m]=(hhmm||'12:30').split(':').map(Number);
+    const t=Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())+((h||0)*60+(m||0)-480)*60000;
+    return new Date(t).toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
+  };
+  const now=new Date();
+  const L=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Project Labyrinth//Health Assistant//CN',
+    'CALSCALE:GREGORIAN','METHOD:PUBLISH','X-WR-CALNAME:健康行动','X-WR-TIMEZONE:Asia/Shanghai'];
+
+  (actions||[]).forEach((a,i)=>{
+    const when=String(a.when||'');
+    const tmMatch=when.match(/(\d{1,2}:\d{2})/);
+    const time=tmMatch?(tmMatch[1].length<5?'0'+tmMatch[1]:tmMatch[1]):'12:30';
+    const dayStr=when.split(' ')[0].replace(/周|星期/g,'');
+    const days=dayStr.split(/[、，,]/).filter(Boolean).map(c=>dayMap[c]).filter(v=>v!==undefined);
+    const targets=days.length?days:[now.getDay()];
+    const dur=Math.max(5,Number(a.duration_min)||30);
+
+    targets.forEach(wd=>{
+      let diff=wd-now.getDay();
+      const [h,mn]=time.split(':').map(Number);
+      if(diff<0||(diff===0&&now>new Date(now.getFullYear(),now.getMonth(),now.getDate(),h,mn)))diff+=7;
+      const d=new Date(now);d.setDate(d.getDate()+diff);
+      const endH=Math.floor((h*60+mn+dur)/60)%24, endM=(h*60+mn+dur)%60;
+      L.push('BEGIN:VEVENT',
+        'UID:'+Date.now()+'-'+i+'-'+wd+'@health-assistant',
+        'DTSTAMP:'+stamp(now,'00:00'),
+        'DTSTART:'+stamp(d,time),
+        'DTEND:'+stamp(d,p2(endH)+':'+p2(endM)),
+        'SUMMARY:'+esc(a.action_type||'健康行动'),
+        'LOCATION:'+esc(a.where||''),
+        'DESCRIPTION:'+esc((a.trigger||'')+(a.intensity?' · 强度'+a.intensity:'')),
+        'BEGIN:VALARM','TRIGGER:-PT10M','ACTION:DISPLAY','DESCRIPTION:健康行动提醒','END:VALARM',
+        'END:VEVENT');
+    });
+  });
+  L.push('END:VCALENDAR');
+
+  const blob=new Blob([L.join('\r\n')],{type:'text/calendar;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='健康行动_'+now.getFullYear()+p2(now.getMonth()+1)+p2(now.getDate())+'.ics';
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
 }
 
 /* ---------- 行动生成与调整（对应网页 3 的 build_actions / revise_actions） ---------- */
@@ -4152,6 +4178,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=12"></script>
+<script src="./js/ai/pybridge.js?v=13"></script>
 </body>
 </html>
