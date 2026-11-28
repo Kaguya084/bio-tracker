@@ -1298,14 +1298,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=8"></script>
-<script src="./js/core/util.js?v=8"></script>
-<script src="./js/core/bus.js?v=8"></script>
-<script src="./js/core/store.js?v=8"></script>
-<script src="./js/core/auth.js?v=8"></script>
-<script src="./js/core/sync.js?v=8"></script>
-<script src="./js/ai/guard.js?v=8"></script>
-<script src="./js/schedule/bridge.js?v=8"></script>
+<script src="./js/ai/pyverify.js?v=9"></script>
+<script src="./js/core/util.js?v=9"></script>
+<script src="./js/core/bus.js?v=9"></script>
+<script src="./js/core/store.js?v=9"></script>
+<script src="./js/core/auth.js?v=9"></script>
+<script src="./js/core/sync.js?v=9"></script>
+<script src="./js/ai/guard.js?v=9"></script>
+<script src="./js/schedule/bridge.js?v=9"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -3380,9 +3380,17 @@ function importData(inp){
     save();loadSettings();renderAll();alert('导入成功');}catch(x){alert('文件格式不正确');}};
   rd.readAsText(f);inp.value='';
 }
+/* 清理同步时间戳/签名：清空本地数据后若不清除，LWW 会用旧的 bio_ts 挡住云端拉取 */
+function dropSyncMeta(prefix){
+  try{Object.keys(localStorage).forEach(k=>{if(k.startsWith(prefix))localStorage.removeItem(k);});}catch(e){}
+}
 function resetToday(){
   if(!confirm('确定清空今日的饮水、饮食、睡眠、运动记录吗？'))return;
   DB.water[TODAY]={goal:DB.settings.goal,logs:[]};DB.diet[TODAY]=[];DB.ex[TODAY]=[];delete DB.sleep[TODAY];
+  // 只清今日相关桶的元数据，保留历史记录的时间戳
+  ['water','diet','ex','sleep','steps'].forEach(b=>{
+    dropSyncMeta('bio_ts_'+b+'_'+TODAY);dropSyncMeta('bio_sig_'+b+'_'+TODAY);
+  });
   save();renderAll();
 }
 function clearAll(){
@@ -3393,6 +3401,7 @@ function clearAll(){
   DB.steps={};DB.journal={};                    // 修复：步数与心情此前未被清空
   DB.water[TODAY]={goal:DB.settings.goal,logs:[]};DB.diet[TODAY]=[];DB.ex[TODAY]=[];
   DB.steps[TODAY]={goal:8000,logs:[],synced:0};DB.journal[TODAY]={mood:0,note:'',events:[],review:null};
+  dropSyncMeta('bio_ts_');dropSyncMeta('bio_sig_');  // 全清：否则旧时间戳会让云端拉取被 LWW 跳过
   save();renderAll();
 }
 function renderStats(){
@@ -4065,6 +4074,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=8"></script>
+<script src="./js/ai/pybridge.js?v=9"></script>
 </body>
 </html>
