@@ -847,7 +847,7 @@
           <div class="legend">
             <span><i style="background:#8d7aa0"></i>睡眠时长（柱，小时）</span>
             <span><i style="background:#e0a52c"></i>睡眠评分（线，0-100）</span>
-            <span><i style="background:rgba(95,141,110,.4)"></i>目标区间（睡眠页可设置）</span>
+            <span><i style="background:rgba(95,141,110,.4)"></i>7–9 小时健康区间</span>
           </div>
         </div>
       </div>
@@ -879,10 +879,10 @@
           </div>
           <div id="sleepStages" class="hint hide" style="margin-top:10px;font-size:12px;"></div>
           <div style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12px;color:var(--ink-soft);">
-            <label for="sleepGoalInput">🎯 睡眠目标</label>
-            <input type="number" id="sleepGoalInput" min="4" max="14" step="0.5" value="8"
-              onchange="setSleepGoal(this.value)" style="width:64px;">
-            <span>小时</span>
+            <label for="bedTargetInput">🎯 就寝目标</label>
+            <input type="time" id="bedTargetInput" value="23:30"
+              onchange="setBedTarget(this.value)" style="width:96px;">
+            <span>就寝规律参考（历史70% + 目标30%）</span>
           </div>
           <div style="font-size:12px;color:var(--ink-soft);margin-top:12px;line-height:1.9;">
             卧床 <b id="sInbed">--</b> ｜ 实际睡眠 <b id="sReal">--</b> ｜ 效率 <b id="sEff">--</b>
@@ -1293,14 +1293,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=19"></script>
-<script src="./js/core/util.js?v=19"></script>
-<script src="./js/core/bus.js?v=19"></script>
-<script src="./js/core/store.js?v=19"></script>
-<script src="./js/core/auth.js?v=19"></script>
-<script src="./js/core/sync.js?v=19"></script>
-<script src="./js/ai/guard.js?v=19"></script>
-<script src="./js/schedule/bridge.js?v=19"></script>
+<script src="./js/ai/pyverify.js?v=20"></script>
+<script src="./js/core/util.js?v=20"></script>
+<script src="./js/core/bus.js?v=20"></script>
+<script src="./js/core/store.js?v=20"></script>
+<script src="./js/core/auth.js?v=20"></script>
+<script src="./js/core/sync.js?v=20"></script>
+<script src="./js/ai/guard.js?v=20"></script>
+<script src="./js/schedule/bridge.js?v=20"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -2347,9 +2347,8 @@ function sleepCalc(r,bedHist){
   }
   const h=Math.round(sleepMin/6)/10;
   const sDur=clamp(100-Math.abs(h-8)*25,0,100);
-  // 就寝规律：本地历史算术平均；无历史用默认目标 23:30
-  const hist=(bedHist||[]).map(bedMinutes).filter(v=>v!==null);
-  const ref=hist.length?hist.reduce((a,b)=>a+b,0)/hist.length:(23*60+30);
+  // 就寝规律：历史均值70% + 就寝目标30%（无历史退化为纯目标）
+  const ref=bedRef(bedHist||[]);
   const cur=bedMinutes(bed);
   const diff=cur===null?30:Math.abs(cur-ref);
   const sReg=clamp(100-diff*1.0,0,100);
@@ -2375,11 +2374,22 @@ function bedHist(){
   if(Array.isArray(DB.sleepHist)&&DB.sleepHist.length)return DB.sleepHist;
   try{return JSON.parse(localStorage.getItem('bio_bedtime_hist')||'[]');}catch(e){return [];}
 }
-function sleepGoal(){const v=+(DB.settings&&DB.settings.sleepGoal);return v>=4&&v<=14?v:8;}
-function setSleepGoal(v){
-  const n=+v;
-  if(!(n>=4&&n<=14)){alert('睡眠目标请填 4~14 小时');document.getElementById('sleepGoalInput').value=sleepGoal();return;}
-  DB.settings.sleepGoal=n;save();renderAll();
+/* 就寝目标时间（HH:MM），规律分参考基准之一；默认 23:30 */
+function bedTarget(){
+  const v=(DB.settings&&DB.settings.bedTarget)||'23:30';
+  return /^\d{1,2}:\d{2}$/.test(v)?v:'23:30';
+}
+function setBedTarget(v){
+  if(!/^\d{1,2}:\d{2}$/.test(v||'')){alert('请填写有效时间');document.getElementById('bedTargetInput').value=bedTarget();return;}
+  DB.settings.bedTarget=v;save();renderAll();
+}
+/* 规律分参考基准：历史均值70% + 就寝目标30%；无历史退化为纯目标。返回分钟数。 */
+function bedRef(hist){
+  const target=bedMinutes(bedTarget());
+  const hs=(hist||[]).map(bedMinutes).filter(v=>v!==null);
+  if(!hs.length)return target;
+  const avg=hs.reduce((a,b)=>a+b,0)/hs.length;
+  return avg*0.7+target*0.3;
 }
 function previewSleep(){
   // 手动录入 = 基础模式：上床/起床算时长，入睡耗时并入夜醒估计
@@ -2389,7 +2399,7 @@ function previewSleep(){
   const lat=+document.getElementById('latency').value||0;
   const awake=(+document.getElementById('awake').value||0)+(lat>30?1:0);
   const r={min:Math.max(0,mins-lat),awake,bed};
-  const P=pyCall('sleep_score',{r:r,bed_hist:bedHist()});
+  const P=pyCall('sleep_score',{r:r,bed_hist:bedHist(),bed_target:bedTarget()});
   const c=P.ok ? P.data : sleepCalc(r,bedHist());  // Python 优先，JS 降级
   if(!c)return;
   document.getElementById('sPreview').innerHTML=
@@ -2467,10 +2477,9 @@ function buildSleepTips(){
   const irreg=Object.keys(bedSet).length>=5;
 
   out.push(`近 7 天平均睡 <b>${avgH.toFixed(1)} 小时</b>，睡眠评分 <b>${Math.round(avgS)}</b> 分，平均效率 <b>${Math.round(avgEff)}%</b>。`);
-  const goalH=sleepGoal();
-  if(avgH<goalH-0.5) out.push(`时长偏少（你的目标 ${goalH} 小时），每天差 ${(goalH-avgH).toFixed(1)} 小时，一周就欠下约 ${((goalH-avgH)*7).toFixed(1)} 小时的「睡眠债」。建议把上床时间提前 20 分钟试试。`);
-  else if(avgH>goalH+1) out.push(`睡得偏多（${avgH.toFixed(1)} 小时，目标 ${goalH} 小时）。睡太久也会让人昏沉，如果白天依然困，优先看睡眠质量而不是继续加时长。`);
-  else out.push(`时长达标 👍 平均 ${avgH.toFixed(1)} 小时，接近你设定的 ${goalH} 小时目标。`);
+  if(avgH<7) out.push(`时长偏少（目标 7–9 小时），每天差 ${(7-avgH).toFixed(1)} 小时，一周就欠下约 ${((7-avgH)*7).toFixed(1)} 小时的「睡眠债」。建议把上床时间提前 20 分钟试试。`);
+  else if(avgH>9) out.push(`睡得偏多（${avgH.toFixed(1)} 小时）。睡太久也会让人昏沉，如果白天依然困，优先看睡眠质量而不是继续加时长。`);
+  else out.push(`时长达标 👍 平均 ${avgH.toFixed(1)} 小时在 7–9 小时的健康区间内。`);
   if(late>=3) out.push(`有 <b>${late} 天在 23:45 后才上床</b>。入睡时间偏晚会压缩深睡，是当前最值得先改的一件事。`);
   if(awDays>=3) out.push(`<b>${awDays} 天夜醒 2 次以上</b>，睡眠连续性被切断。留意睡前饮水量、房间温度和噪音。`);
   if(avgEff<80&&avgEff>0) out.push(`睡眠效率 <b>${Math.round(avgEff)}%</b>（健康值 85% 以上），卧床时间长但实际睡得少，建议困了再上床，别在床上刷手机。`);
@@ -3331,14 +3340,13 @@ function drawSleepChart(){
     c.fillText('再记录一天就能看到趋势',W/2,h/2);return;}
   // 只取有数据的日子算极值，缺失日不参与（避免 0 小时假数据污染坐标）
   const valid=have.map(i=>cs[i]);
-  const goalH=sleepGoal();
-  const vals=valid.map(x=>x.h).concat([goalH]);
+  const vals=valid.map(x=>x.h).concat([8]);
   let mn=Math.min(...vals)-0.8,mx=Math.max(...vals)+0.6;if(mx-mn<2)mx=mn+2;
   const X=i=>pad.l+(W-pad.l-pad.r)*(i+0.5)/7;
   const Y=v=>pad.t+(h-pad.t-pad.b)*(1-(v-mn)/(mx-mn));
   axis(c,W,h,pad,mn,mx,v=>v.toFixed(1)+'h');
-  // 目标区间：目标 ±0.5h
-  const lo=Math.max(mn,goalH-0.5),hi=Math.min(mx,goalH+0.5);
+  // 固定健康区间 7–9h
+  const lo=Math.max(mn,7),hi=Math.min(mx,9);
   if(hi>lo){const a=Y(hi),b=Y(lo);
     c.fillStyle='rgba(95,141,110,.14)';c.fillRect(pad.l,a,W-pad.l-pad.r,b-a);}
   const bw=(W-pad.l-pad.r)/7*0.36;
@@ -3513,7 +3521,7 @@ function loadSettings(){
   set('height',s.height||170);set('age',s.age||30);set('sex',s.sex||'f');
   set('act',s.act||1.55);set('adj',s.adj!==undefined?s.adj:0);
   set('goalMin',s.goalMin||30);set('goalKcal',s.goalKcal||200);
-  set('sleepGoalInput',sleepGoal());
+  set('bedTargetInput',bedTarget());
   // apiKey 已从前端移除（服务端托管）；清理历史遗留的明文密钥
   if(s.apiKey){delete s.apiKey;save();}
   applyTheme(s.theme);
@@ -4273,7 +4281,7 @@ def sleep_grade(s):
     return '非常低' if s <= 40 else '低' if s <= 60 else '一般' if s <= 80 else '高' if s <= 95 else '非常高'
 
 
-def sleep_score(r, bed_hist=None):
+def sleep_score(r, bed_hist=None, bed_target='23:30'):
     """睡眠评分 v2 —— 共享常量表（JS / Python 必须逐字一致）
        TARGET_H=8; DEEP_PCT=[13,23]; REM_PCT=[20,25];
        AWAKEN=[100,75,55,35,15,8]; BED_PENALTY=1.0
@@ -4312,8 +4320,12 @@ def sleep_score(r, bed_hist=None):
         inbed = sleep_min + awake_n * 8
     h = math.floor(sleep_min / 6 + 0.5) / 10
     s_dur = clamp(100 - abs(h - 8) * 25, 0, 100)
+    # 规律参考基准：历史均值70% + 就寝目标30%（无历史退化为纯目标）
+    target = _bed_minutes(bed_target)
+    if target is None:
+        target = 23 * 60 + 30
     hist = [v for v in (_bed_minutes(x) for x in (bed_hist or [])) if v is not None]
-    ref = (sum(hist) / len(hist)) if hist else (23 * 60 + 30)
+    ref = (sum(hist) / len(hist)) * 0.7 + target * 0.3 if hist else target
     cur = _bed_minutes(bed)
     diff = 30 if cur is None else abs(cur - ref)
     s_reg = clamp(100 - diff * 1.0, 0, 100)
@@ -4360,7 +4372,8 @@ def insight_metrics(db, today, week_days=None):
     # --- 睡眠：近 7 天均值 + 晚睡/疲惫天数（v2：数值比较，不用字符串字典序） ---
     skeys = sorted(sleep.keys())[-7:]
     bed_hist = db.get('sleepHist') or []
-    scored = [(k, sleep_score(sleep[k], bed_hist)) for k in skeys]
+    bed_target = (db.get('settings') or {}).get('bedTarget') or '23:30'
+    scored = [(k, sleep_score(sleep[k], bed_hist, bed_target)) for k in skeys]
     scored = [(k, s) for k, s in scored if s]
     scores = [s for _, s in scored]
     avg_h = rhalf(sum(x['h'] for x in scores) / len(scores), 1) if scores else None
@@ -4533,6 +4546,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=19"></script>
+<script src="./js/ai/pybridge.js?v=20"></script>
 </body>
 </html>

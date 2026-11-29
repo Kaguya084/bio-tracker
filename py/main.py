@@ -287,7 +287,7 @@ def sleep_grade(s):
     return '非常低' if s <= 40 else '低' if s <= 60 else '一般' if s <= 80 else '高' if s <= 95 else '非常高'
 
 
-def sleep_score(r, bed_hist=None):
+def sleep_score(r, bed_hist=None, bed_target='23:30'):
     """睡眠评分 v2 —— 共享常量表（JS / Python 必须逐字一致）
        TARGET_H=8; DEEP_PCT=[13,23]; REM_PCT=[20,25];
        AWAKEN=[100,75,55,35,15,8]; BED_PENALTY=1.0
@@ -326,8 +326,12 @@ def sleep_score(r, bed_hist=None):
         inbed = sleep_min + awake_n * 8
     h = math.floor(sleep_min / 6 + 0.5) / 10
     s_dur = clamp(100 - abs(h - 8) * 25, 0, 100)
+    # 规律参考基准：历史均值70% + 就寝目标30%（无历史退化为纯目标）
+    target = _bed_minutes(bed_target)
+    if target is None:
+        target = 23 * 60 + 30
     hist = [v for v in (_bed_minutes(x) for x in (bed_hist or [])) if v is not None]
-    ref = (sum(hist) / len(hist)) if hist else (23 * 60 + 30)
+    ref = (sum(hist) / len(hist)) * 0.7 + target * 0.3 if hist else target
     cur = _bed_minutes(bed)
     diff = 30 if cur is None else abs(cur - ref)
     s_reg = clamp(100 - diff * 1.0, 0, 100)
@@ -374,7 +378,8 @@ def insight_metrics(db, today, week_days=None):
     # --- 睡眠：近 7 天均值 + 晚睡/疲惫天数（v2：数值比较，不用字符串字典序） ---
     skeys = sorted(sleep.keys())[-7:]
     bed_hist = db.get('sleepHist') or []
-    scored = [(k, sleep_score(sleep[k], bed_hist)) for k in skeys]
+    bed_target = (db.get('settings') or {}).get('bedTarget') or '23:30'
+    scored = [(k, sleep_score(sleep[k], bed_hist, bed_target)) for k in skeys]
     scored = [(k, s) for k, s in scored if s]
     scores = [s for _, s in scored]
     avg_h = rhalf(sum(x['h'] for x in scores) / len(scores), 1) if scores else None
