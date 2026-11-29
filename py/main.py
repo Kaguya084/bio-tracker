@@ -12,7 +12,7 @@
 # =================================================================
 import json
 import math
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime
 
 # ---------- 常量（防幻觉规则的参数） ----------
 MIN_DAYS = 3                 # 有效天数不足 3 天 -> insufficient
@@ -261,30 +261,95 @@ def diet_sum(items):
     return out
 
 
-def sleep_score(r):
-    """睡眠评分：时长/效率/入睡/夜醒/主观 五因子加权。"""
+def _bed_minutes(hhmm):
+    """就寝时刻 → 分钟；凌晨(<12:00)归次日，便于算术平均。"""
+    p = str(hhmm or '').split(':')
+    if len(p) < 2 or not p[0].isdigit():
+        return None
+    v = int(p[0]) * 60 + int(p[1])
+    if v < 720:
+        v += 1440
+    return v
+
+
+def _stage_min(s):
+    """单段时长（分钟）；用 datetime 解析含日期的 ISO 时间。"""
+    try:
+        a = datetime.fromisoformat(s.get('start'))
+        b = datetime.fromisoformat(s.get('end'))
+        d = (b - a).total_seconds() / 60
+        return d if d > 0 else 0
+    except Exception:
+        return 0
+
+
+def sleep_grade(s):
+    return '非常低' if s <= 40 else '低' if s <= 60 else '一般' if s <= 80 else '高' if s <= 95 else '非常高'
+
+
+def sleep_score(r, bed_hist=None):
+    """睡眠评分 v2 —— 共享常量表（JS / Python 必须逐字一致）
+       TARGET_H=8; DEEP_PCT=[13,23]; REM_PCT=[20,25];
+       AWAKEN=[100,75,55,35,15,8]; BED_PENALTY=1.0
+       基础: 时长50+规律30+中断20; 增强: 时长50+规律20+质量30(中断40%+深睡30%+REM30%)
+    """
     r = r or {}
     if not r:
         return None
-    bh, bm = [int(v) for v in str(r.get('bed', '23:00')).split(':')]
-    wh, wm = [int(v) for v in str(r.get('wake', '07:00')).split(':')]
-    inbed = (wh * 60 + wm) - (bh * 60 + bm)
-    if inbed <= 0:
-        inbed += 1440
-    lat = to_float(r.get('lat'), 0) or 0
-    awake = to_float(r.get('awake'), 0) or 0
-    real = max(0, inbed - (lat + awake * 15))
-    eff = clamp(round(real / inbed * 100), 0, 100) if inbed else 0
-    # 与 JS 对齐：Math.round(x/6)/10 —— 分钟换算成小时后保留 1 位小数
-    h = math.floor(real / 6 + 0.5) / 10
-    hib = math.floor(inbed / 6 + 0.5) / 10
+    stages = r.get('stages')
+    has_stages = isinstance(stages, list) and len(stages) > 0
+    by = {'core': 0, 'deep': 0, 'rem': 0, 'awake': 0}
+    first = last = None
+    if has_stages:
+        for s in stages:
+            m = _stage_min(s)
+            t = str(s.get('type', '')).lower()
+            if t in by:
+                by[t] += m
+            try:
+                a = datetime.fromisoformat(s['start'])
+                b = datetime.fromisoformat(s['end'])
+                if first is None or a < first:
+                    first = a
+                if last is None or b > last:
+                    last = b
+            except Exception:
+                pass
+        sleep_min = by['core'] + by['deep'] + by['rem']
+        inbed = (last - first).total_seconds() / 60 if first and last else 0
+        bed = first.strftime('%H:%M') if first else ''
+        awake_n = sum(1 for s in stages if str(s.get('type', '')).lower() == 'awake')
+    else:
+        sleep_min = to_float(r.get('min'), 0) or 0
+        awake_n = int(to_float(r.get('awake'), 0) or 0)
+        bed = str(r.get('bed', '') or '')
+        inbed = sleep_min + awake_n * 8
+    h = math.floor(sleep_min / 6 + 0.5) / 10
     s_dur = clamp(100 - abs(h - 8) * 25, 0, 100)
-    s_eff = clamp((eff - 70) / 30 * 100, 0, 100)
-    s_lat = clamp(100 - (lat - 10) * 2.5, 0, 100)
-    s_aw = [100, 75, 55, 35, 15, 8][min(int(awake), 5)] or 5
-    s_sub = ((to_float(r.get('q'), 3) or 3) - 1) / 4 * 100
-    score = math.floor(s_dur * 0.30 + s_eff * 0.20 + s_lat * 0.15 + s_aw * 0.15 + s_sub * 0.20 + 0.5)
-    return {'inbed': inbed, 'real': real, 'eff': eff, 'h': h, 'hib': hib, 'score': score}
+    hist = [v for v in (_bed_minutes(x) for x in (bed_hist or [])) if v is not None]
+    ref = (sum(hist) / len(hist)) if hist else (23 * 60 + 30)
+    cur = _bed_minutes(bed)
+    diff = 30 if cur is None else abs(cur - ref)
+    s_reg = clamp(100 - diff * 1.0, 0, 100)
+    s_aw = [100, 75, 55, 35, 15, 8][min(awake_n, 5)]
+    s_deep, s_rem = 100.0, 100.0
+    mode = '基础'
+    if has_stages:
+        mode = '增强'
+        dp = by['deep'] / sleep_min * 100 if sleep_min else 0
+        rp = by['rem'] / sleep_min * 100 if sleep_min else 0
+        s_deep = clamp(100 - (13 - dp) * 5, 0, 100) if dp < 13 else (clamp(100 - (dp - 23) * 5, 0, 100) if dp > 23 else 100)
+        s_rem = clamp(100 - (20 - rp) * 5, 0, 100) if rp < 20 else (clamp(100 - (rp - 25) * 5, 0, 100) if rp > 25 else 100)
+        quality = s_aw * 0.4 + s_deep * 0.3 + s_rem * 0.3
+        score = math.floor(s_dur * 0.50 + s_reg * 0.20 + quality * 0.30 + 0.5)
+    else:
+        score = math.floor(s_dur * 0.50 + s_reg * 0.30 + s_aw * 0.20 + 0.5)
+    eff = clamp(round(sleep_min / inbed * 100), 0, 100) if inbed else 0
+    return {'score': score, 'grade': sleep_grade(score), 'mode': mode, 'h': h,
+            'hib': math.floor(inbed / 6 + 0.5) / 10, 'sleep': sleep_min, 'inbed': inbed,
+            'eff': eff, 'bed': bed, 'awakeN': awake_n, 'deep': by['deep'], 'rem': by['rem'],
+            'sDur': math.floor(s_dur + 0.5), 'sReg': math.floor(s_reg + 0.5), 'sAw': s_aw,
+            'sDeep': math.floor(s_deep + 0.5), 'sRem': math.floor(s_rem + 0.5)}
 
 
 def ex_stat(items):

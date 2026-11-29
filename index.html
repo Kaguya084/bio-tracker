@@ -1499,7 +1499,8 @@ function sleepSummary(stages){
   let first=null,last=null;
   (stages||[]).forEach(s=>{
     const m=stageMinutes(s);
-    if(by[s.type]!==undefined)by[s.type]+=m;
+    const t=String(s.type||'').toLowerCase();   // 兼容 Core/Deep/REM/Awake 首字母大写
+    if(by[t]!==undefined)by[t]+=m;
     const a=Date.parse(s.start),b=Date.parse(s.end);
     if(first===null||a<first)first=a;
     if(last===null||b>last)last=b;
@@ -1507,7 +1508,7 @@ function sleepSummary(stages){
   const sleep=by.core+by.deep+by.rem;
   const inbed=first!==null&&last!==null?(last-first)/60000:0;
   const bed=first!==null?new Date(first).toTimeString().slice(0,5):'';
-  return {by,sleep,inbed,bed,awakeCount:(stages||[]).filter(s=>s.type==='awake').length};
+  return {by,sleep,inbed,bed,awakeCount:(stages||[]).filter(s=>String(s.type||'').toLowerCase()==='awake').length};
 }
 function parseHealthPayload(text){
   let raw=String(text||'').trim();
@@ -2304,23 +2305,61 @@ function applyRecipe(){
 /* =================================================================
    4. 睡眠（原样保留；clamp 已移至 js/core/util.js）
    ================================================================= */
-function sleepCalc(r){
+/* =================================================================
+   睡眠评分 v2 —— 共享常量表（JS / Python 必须逐字一致，改一处改两处）
+     TARGET_H = 8            目标睡眠小时
+     DEEP_PCT = [13, 23]     深睡占比理想区间（Fitbit/Oura 公开）
+     REM_PCT  = [20, 25]     REM 占比理想区间
+     AWAKEN   = [100,75,55,35,15,8]  夜醒 0..5+ 分的中断分
+     BED_PENALTY = 1.0       就寝偏差每分钟扣分
+     GRADE    = 0-40非常低 / 41-60低 / 61-80一般 / 81-95高 / 96+非常高（Apple 官方）
+   基础模式: 时长50 + 规律30 + 中断20（Apple）
+   增强模式: 时长50 + 规律20 + 质量30（中断40% + 深睡30% + REM30%）
+   ================================================================= */
+function sleepGrade(s){return s<=40?'非常低':s<=60?'低':s<=80?'一般':s<=95?'高':'非常高';}
+function bedMinutes(hhmm){
+  const p=String(hhmm||'').split(':').map(Number);
+  if(p.length<2||!Number.isFinite(p[0]))return null;
+  let v=p[0]*60+(p[1]||0);
+  if(v<720)v+=1440;   // 凌晨就寝（<12:00）归到次日，便于算术平均
+  return v;
+}
+function sleepCalc(r,bedHist){
   if(!r)return null;
-  const [bh,bm]=r.bed.split(':').map(Number),[wh,wm]=r.wake.split(':').map(Number);
-  let inbed=(wh*60+wm)-(bh*60+bm);if(inbed<=0)inbed+=1440;
-  const lat=+r.lat||0,aw=+r.awake||0;
-  const lost=lat+aw*15;
-  const real=Math.max(0,inbed-lost);
-  const eff=inbed?clamp(Math.round(real/inbed*100),0,100):0;
-  const h=Math.round(real/6)/10, hib=Math.round(inbed/6)/10;
+  const hasStages=Array.isArray(r.stages)&&r.stages.length>0;
+  let sleepMin=0,inbed=0,awakeN=0,bed='',deep=0,rem=0;
+  if(hasStages){
+    const sm=sleepSummary(r.stages);
+    sleepMin=sm.sleep;inbed=sm.inbed;awakeN=sm.awakeCount;bed=sm.bed;
+    deep=sm.by.deep;rem=sm.by.rem;
+  }else{
+    sleepMin=+r.min||0;awakeN=+r.awake||0;bed=r.bed||'';
+    inbed=sleepMin+awakeN*8;   // 基础模式无阶段，卧床近似
+  }
+  const h=Math.round(sleepMin/6)/10;
   const sDur=clamp(100-Math.abs(h-8)*25,0,100);
-  const sEff=clamp((eff-70)/30*100,0,100);
-  const sLat=clamp(100-(lat-10)*2.5,0,100);
-  const sAw=[100,75,55,35,15,8][Math.min(aw,5)]||5;
-  const sSub=((+r.q||3)-1)/4*100;
-  const score=Math.round(sDur*0.30+sEff*0.20+sLat*0.15+sAw*0.15+sSub*0.20);
-  return {inbed,real,eff,h,hib,score,sDur:Math.round(sDur),sEff:Math.round(sEff),
-    sLat:Math.round(sLat),sAw,sSub:Math.round(sSub)};
+  // 就寝规律：本地历史算术平均；无历史用默认目标 23:30
+  const hist=(bedHist||[]).map(bedMinutes).filter(v=>v!==null);
+  const ref=hist.length?hist.reduce((a,b)=>a+b,0)/hist.length:(23*60+30);
+  const cur=bedMinutes(bed);
+  const diff=cur===null?30:Math.abs(cur-ref);
+  const sReg=clamp(100-diff*1.0,0,100);
+  const sAw=[100,75,55,35,15,8][Math.min(awakeN,5)];
+  let score,sDeep=100,sRem=100,mode='基础';
+  if(hasStages){
+    mode='增强';
+    const dp=sleepMin?deep/sleepMin*100:0, rp=sleepMin?rem/sleepMin*100:0;
+    sDeep=dp<13?clamp(100-(13-dp)*5,0,100):dp>23?clamp(100-(dp-23)*5,0,100):100;
+    sRem=rp<20?clamp(100-(20-rp)*5,0,100):rp>25?clamp(100-(rp-25)*5,0,100):100;
+    const quality=sAw*0.4+sDeep*0.3+sRem*0.3;
+    score=Math.round(sDur*0.50+sReg*0.20+quality*0.30);
+  }else{
+    score=Math.round(sDur*0.50+sReg*0.30+sAw*0.20);
+  }
+  const eff=sleepMin&&inbed?clamp(Math.round(sleepMin/inbed*100),0,100):0;
+  return {score,grade:sleepGrade(score),mode,h,hib:Math.round(inbed/6)/10,
+    sleep:sleepMin,inbed,eff,bed,awakeN,deep,rem,
+    sDur:Math.round(sDur),sReg:Math.round(sReg),sAw,sDeep:Math.round(sDeep),sRem:Math.round(sRem)};
 }
 function previewSleep(){
   const r={bed:document.getElementById('bedtime').value,wake:document.getElementById('waketime').value,
@@ -3900,7 +3939,7 @@ window.addEventListener('pyboost:ready',()=>{
 # =================================================================
 import json
 import math
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime
 
 # ---------- 常量（防幻觉规则的参数） ----------
 MIN_DAYS = 3                 # 有效天数不足 3 天 -> insufficient
@@ -4149,30 +4188,95 @@ def diet_sum(items):
     return out
 
 
-def sleep_score(r):
-    """睡眠评分：时长/效率/入睡/夜醒/主观 五因子加权。"""
+def _bed_minutes(hhmm):
+    """就寝时刻 → 分钟；凌晨(<12:00)归次日，便于算术平均。"""
+    p = str(hhmm or '').split(':')
+    if len(p) < 2 or not p[0].isdigit():
+        return None
+    v = int(p[0]) * 60 + int(p[1])
+    if v < 720:
+        v += 1440
+    return v
+
+
+def _stage_min(s):
+    """单段时长（分钟）；用 datetime 解析含日期的 ISO 时间。"""
+    try:
+        a = datetime.fromisoformat(s.get('start'))
+        b = datetime.fromisoformat(s.get('end'))
+        d = (b - a).total_seconds() / 60
+        return d if d > 0 else 0
+    except Exception:
+        return 0
+
+
+def sleep_grade(s):
+    return '非常低' if s <= 40 else '低' if s <= 60 else '一般' if s <= 80 else '高' if s <= 95 else '非常高'
+
+
+def sleep_score(r, bed_hist=None):
+    """睡眠评分 v2 —— 共享常量表（JS / Python 必须逐字一致）
+       TARGET_H=8; DEEP_PCT=[13,23]; REM_PCT=[20,25];
+       AWAKEN=[100,75,55,35,15,8]; BED_PENALTY=1.0
+       基础: 时长50+规律30+中断20; 增强: 时长50+规律20+质量30(中断40%+深睡30%+REM30%)
+    """
     r = r or {}
     if not r:
         return None
-    bh, bm = [int(v) for v in str(r.get('bed', '23:00')).split(':')]
-    wh, wm = [int(v) for v in str(r.get('wake', '07:00')).split(':')]
-    inbed = (wh * 60 + wm) - (bh * 60 + bm)
-    if inbed <= 0:
-        inbed += 1440
-    lat = to_float(r.get('lat'), 0) or 0
-    awake = to_float(r.get('awake'), 0) or 0
-    real = max(0, inbed - (lat + awake * 15))
-    eff = clamp(round(real / inbed * 100), 0, 100) if inbed else 0
-    # 与 JS 对齐：Math.round(x/6)/10 —— 分钟换算成小时后保留 1 位小数
-    h = math.floor(real / 6 + 0.5) / 10
-    hib = math.floor(inbed / 6 + 0.5) / 10
+    stages = r.get('stages')
+    has_stages = isinstance(stages, list) and len(stages) > 0
+    by = {'core': 0, 'deep': 0, 'rem': 0, 'awake': 0}
+    first = last = None
+    if has_stages:
+        for s in stages:
+            m = _stage_min(s)
+            t = str(s.get('type', '')).lower()
+            if t in by:
+                by[t] += m
+            try:
+                a = datetime.fromisoformat(s['start'])
+                b = datetime.fromisoformat(s['end'])
+                if first is None or a < first:
+                    first = a
+                if last is None or b > last:
+                    last = b
+            except Exception:
+                pass
+        sleep_min = by['core'] + by['deep'] + by['rem']
+        inbed = (last - first).total_seconds() / 60 if first and last else 0
+        bed = first.strftime('%H:%M') if first else ''
+        awake_n = sum(1 for s in stages if str(s.get('type', '')).lower() == 'awake')
+    else:
+        sleep_min = to_float(r.get('min'), 0) or 0
+        awake_n = int(to_float(r.get('awake'), 0) or 0)
+        bed = str(r.get('bed', '') or '')
+        inbed = sleep_min + awake_n * 8
+    h = math.floor(sleep_min / 6 + 0.5) / 10
     s_dur = clamp(100 - abs(h - 8) * 25, 0, 100)
-    s_eff = clamp((eff - 70) / 30 * 100, 0, 100)
-    s_lat = clamp(100 - (lat - 10) * 2.5, 0, 100)
-    s_aw = [100, 75, 55, 35, 15, 8][min(int(awake), 5)] or 5
-    s_sub = ((to_float(r.get('q'), 3) or 3) - 1) / 4 * 100
-    score = math.floor(s_dur * 0.30 + s_eff * 0.20 + s_lat * 0.15 + s_aw * 0.15 + s_sub * 0.20 + 0.5)
-    return {'inbed': inbed, 'real': real, 'eff': eff, 'h': h, 'hib': hib, 'score': score}
+    hist = [v for v in (_bed_minutes(x) for x in (bed_hist or [])) if v is not None]
+    ref = (sum(hist) / len(hist)) if hist else (23 * 60 + 30)
+    cur = _bed_minutes(bed)
+    diff = 30 if cur is None else abs(cur - ref)
+    s_reg = clamp(100 - diff * 1.0, 0, 100)
+    s_aw = [100, 75, 55, 35, 15, 8][min(awake_n, 5)]
+    s_deep, s_rem = 100.0, 100.0
+    mode = '基础'
+    if has_stages:
+        mode = '增强'
+        dp = by['deep'] / sleep_min * 100 if sleep_min else 0
+        rp = by['rem'] / sleep_min * 100 if sleep_min else 0
+        s_deep = clamp(100 - (13 - dp) * 5, 0, 100) if dp < 13 else (clamp(100 - (dp - 23) * 5, 0, 100) if dp > 23 else 100)
+        s_rem = clamp(100 - (20 - rp) * 5, 0, 100) if rp < 20 else (clamp(100 - (rp - 25) * 5, 0, 100) if rp > 25 else 100)
+        quality = s_aw * 0.4 + s_deep * 0.3 + s_rem * 0.3
+        score = math.floor(s_dur * 0.50 + s_reg * 0.20 + quality * 0.30 + 0.5)
+    else:
+        score = math.floor(s_dur * 0.50 + s_reg * 0.30 + s_aw * 0.20 + 0.5)
+    eff = clamp(round(sleep_min / inbed * 100), 0, 100) if inbed else 0
+    return {'score': score, 'grade': sleep_grade(score), 'mode': mode, 'h': h,
+            'hib': math.floor(inbed / 6 + 0.5) / 10, 'sleep': sleep_min, 'inbed': inbed,
+            'eff': eff, 'bed': bed, 'awakeN': awake_n, 'deep': by['deep'], 'rem': by['rem'],
+            'sDur': math.floor(s_dur + 0.5), 'sReg': math.floor(s_reg + 0.5), 'sAw': s_aw,
+            'sDeep': math.floor(s_deep + 0.5), 'sRem': math.floor(s_rem + 0.5)}
 
 
 def ex_stat(items):
