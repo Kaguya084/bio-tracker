@@ -871,12 +871,13 @@
             </div>
           </div>
           <div style="margin-top:14px;">
-            <div class="score-row"><span>时长</span><div class="mb"><i id="sc1" style="width:0%;background:#8d7aa0"></i></div><b id="sv1">-</b></div>
-            <div class="score-row"><span>睡眠效率</span><div class="mb"><i id="sc2" style="width:0%;background:#5f8fa8"></i></div><b id="sv2">-</b></div>
-            <div class="score-row"><span>入睡速度</span><div class="mb"><i id="sc3" style="width:0%;background:#5f8d6e"></i></div><b id="sv3">-</b></div>
-            <div class="score-row"><span>夜醒</span><div class="mb"><i id="sc4" style="width:0%;background:#c9717f"></i></div><b id="sv4">-</b></div>
-            <div class="score-row"><span>主观感受</span><div class="mb"><i id="sc5" style="width:0%;background:#e0a52c"></i></div><b id="sv5">-</b></div>
+            <div class="score-row"><span id="sl1">时长</span><div class="mb"><i id="sc1" style="width:0%;background:#8d7aa0"></i></div><b id="sv1">-</b></div>
+            <div class="score-row"><span id="sl2">规律</span><div class="mb"><i id="sc2" style="width:0%;background:#5f8fa8"></i></div><b id="sv2">-</b></div>
+            <div class="score-row"><span id="sl3">中断</span><div class="mb"><i id="sc3" style="width:0%;background:#5f8d6e"></i></div><b id="sv3">-</b></div>
+            <div class="score-row"><span id="sl4">深睡</span><div class="mb"><i id="sc4" style="width:0%;background:#c9717f"></i></div><b id="sv4">-</b></div>
+            <div class="score-row"><span id="sl5">REM</span><div class="mb"><i id="sc5" style="width:0%;background:#e0a52c"></i></div><b id="sv5">-</b></div>
           </div>
+          <div id="sleepStages" class="hint hide" style="margin-top:10px;font-size:12px;"></div>
           <div style="font-size:12px;color:var(--ink-soft);margin-top:12px;line-height:1.9;">
             卧床 <b id="sInbed">--</b> ｜ 实际睡眠 <b id="sReal">--</b> ｜ 效率 <b id="sEff">--</b>
           </div>
@@ -1597,7 +1598,9 @@ function applyHealthData(data){
     if(bedT&&/^\d{1,2}:\d{2}$/.test(bedT)){
       try{
         const hist=JSON.parse(localStorage.getItem('bio_bedtime_hist')||'[]');
-        hist.push(bedT);localStorage.setItem('bio_bedtime_hist',JSON.stringify(hist.slice(-30)));
+        hist.push(bedT);
+        localStorage.setItem('bio_bedtime_hist',JSON.stringify(hist.slice(-30)));
+        DB.sleepHist=hist.slice(-30);
       }catch(e){}
     }
   }
@@ -2358,47 +2361,79 @@ function sleepCalc(r,bedHist){
   }
   const eff=sleepMin&&inbed?clamp(Math.round(sleepMin/inbed*100),0,100):0;
   return {score,grade:sleepGrade(score),mode,h,hib:Math.round(inbed/6)/10,
-    sleep:sleepMin,inbed,eff,bed,awakeN,deep,rem,
+    sleep:sleepMin,inbed,eff,bed,awakeN,deep,rem,awakeMin:hasStages?sm.by.awake:0,
     sDur:Math.round(sDur),sReg:Math.round(sReg),sAw,sDeep:Math.round(sDeep),sRem:Math.round(sRem)};
 }
+/* 本地就寝历史（规律分用算术平均，最多 30 天） */
+function bedHist(){
+  if(Array.isArray(DB.sleepHist)&&DB.sleepHist.length)return DB.sleepHist;
+  try{return JSON.parse(localStorage.getItem('bio_bedtime_hist')||'[]');}catch(e){return [];}
+}
 function previewSleep(){
-  const r={bed:document.getElementById('bedtime').value,wake:document.getElementById('waketime').value,
-    lat:+document.getElementById('latency').value||0,awake:+document.getElementById('awake').value||0,
-    q:+document.getElementById('quality').value||3};
-  const P=pyCall('sleep_score',{r:r});
-  const c=P.ok ? P.data : sleepCalc(r);  // Python 优先，JS 降级
+  // 手动录入 = 基础模式：上床/起床算时长，入睡耗时并入夜醒估计
+  const bed=document.getElementById('bedtime').value,wake=document.getElementById('waketime').value;
+  let mins=(+wake.slice(0,2)*60+ +wake.slice(3))-(+bed.slice(0,2)*60+ +bed.slice(3));
+  if(mins<=0)mins+=1440;
+  const lat=+document.getElementById('latency').value||0;
+  const awake=(+document.getElementById('awake').value||0)+(lat>30?1:0);
+  const r={min:Math.max(0,mins-lat),awake,bed};
+  const P=pyCall('sleep_score',{r:r,bed_hist:bedHist()});
+  const c=P.ok ? P.data : sleepCalc(r,bedHist());  // Python 优先，JS 降级
   if(!c)return;
   document.getElementById('sPreview').innerHTML=
-    `卧床 <b>${c.hib}h</b> ｜ 实际睡眠 <b style="color:var(--rose)">${c.h}h</b>
-     ｜ 效率 <b>${c.eff}%</b> ｜ 评分 <b style="color:var(--gold);font-size:15px">${c.score}</b> 分`;
+    `睡眠 <b style="color:var(--rose)">${c.h}h</b> ｜ 规律 <b>${c.sReg}</b> ｜ 中断 <b>${c.sAw}</b>
+     ｜ 评分 <b style="color:var(--gold);font-size:15px">${c.score}</b> 分（${c.grade}）`;
 }
 function addSleep(){
   const d=document.getElementById('sDate').value||TODAY;
-  DB.sleep[d]={bed:document.getElementById('bedtime').value,
-    wake:document.getElementById('waketime').value,
-    lat:+document.getElementById('latency').value||0,
-    awake:+document.getElementById('awake').value||0,
-    q:+document.getElementById('quality').value||3,
-    note:document.getElementById('sNote').value.trim()};
+  const bed=document.getElementById('bedtime').value,wake=document.getElementById('waketime').value;
+  let mins=(+wake.slice(0,2)*60+ +wake.slice(3))-(+bed.slice(0,2)*60+ +bed.slice(3));
+  if(mins<=0)mins+=1440;
+  const lat=+document.getElementById('latency').value||0;
+  const awake=(+document.getElementById('awake').value||0)+(lat>30?1:0);
+  DB.sleep[d]={min:Math.max(0,mins-lat),awake,bed};   // 基础模式结构
+  const hist=bedHist();hist.push(bed);
+  try{localStorage.setItem('bio_bedtime_hist',JSON.stringify(hist.slice(-30)));}catch(e){}
+  DB.sleepHist=hist.slice(-30);
   save();renderAll();
 }
 function renderSleep(){
   const ks=Object.keys(DB.sleep).sort();
-  const cur=sleepCalc(DB.sleep[TODAY]||DB.sleep[ks[ks.length-1]]);
+  const hist=bedHist();
+  const cur=sleepCalc(DB.sleep[TODAY]||DB.sleep[ks[ks.length-1]],hist);
   const C2=2*Math.PI*58;
   if(cur){
     document.getElementById('sScore').textContent=cur.score;
-    document.getElementById('sLevel').textContent=cur.score>=85?'优秀':cur.score>=70?'良好':cur.score>=55?'一般':'需要调整';
+    document.getElementById('sLevel').textContent=cur.grade;
     document.getElementById('sRing').setAttribute('stroke-dashoffset',C2*(1-cur.score/100));
-    [['sc1','sv1',cur.sDur],['sc2','sv2',cur.sEff],['sc3','sv3',cur.sLat],['sc4','sv4',cur.sAw],['sc5','sv5',cur.sSub]]
-      .forEach(([b,v,s])=>{document.getElementById(b).style.width=s+'%';document.getElementById(v).textContent=s;});
+    // 五个子项随模式变化：增强显示深睡/REM，基础显示时长/效率
+    const bars=cur.mode==='增强'
+      ? [['时长',cur.sDur],['规律',cur.sReg],['中断',cur.sAw],['深睡',cur.sDeep],['REM',cur.sRem]]
+      : [['时长',cur.sDur],['规律',cur.sReg],['中断',cur.sAw],['效率',cur.eff],['—',0]];
+    bars.forEach((x,i)=>{
+      const l=document.getElementById('sl'+(i+1)),b=document.getElementById('sc'+(i+1)),v=document.getElementById('sv'+(i+1));
+      if(l)l.textContent=x[0];
+      if(b)b.style.width=x[1]+'%';
+      if(v)v.textContent=Math.round(x[1]);
+    });
     document.getElementById('sInbed').textContent=cur.hib+'h';
     document.getElementById('sReal').textContent=cur.h+'h';
     document.getElementById('sEff').textContent=cur.eff+'%';
+    // 阶段明细（仅增强模式）
+    const box=document.getElementById('sleepStages');
+    if(box){
+      if(cur.mode==='增强'&&DB.sleep[TODAY]&&DB.sleep[TODAY].stages){
+        const parts={deep:cur.deep,rem:cur.rem,core:cur.sleep-cur.deep-cur.rem,awake:cur.awakeMin};
+        box.innerHTML='<b>睡眠阶段</b> '+['deep','rem','core','awake']
+          .map(t=>({deep:'深睡',rem:'REM',core:'核心',awake:'清醒'})[t]+' '+Math.round(parts[t]||0)+'分')
+          .join(' · ');
+        box.classList.remove('hide');
+      }else{box.classList.add('hide');}
+    }
   }
   const list=[...ks].reverse();
   document.getElementById('sleepList').innerHTML=list.length?list.map(k=>{
-    const c=sleepCalc(DB.sleep[k]);
+    const c=sleepCalc(DB.sleep[k],hist);
     return `<div class="row"><span>${k.slice(5)}</span>
       <span style="font-weight:600;color:var(--rose)">😴 ${c.h}h</span>
       <span class="t">⭐${c.score}</span></div>`;}).join(''):'<div class="empty">还没有记录</div>';
@@ -2408,14 +2443,15 @@ function buildSleepTips(){
   const ks=Object.keys(DB.sleep).sort().slice(-7);
   const out=[];
   if(!ks.length){document.getElementById('sleepTips').innerHTML='<div class="empty">记录一晚就能看到分析</div>';return;}
-  const cs=ks.map(k=>sleepCalc(DB.sleep[k]));
+  const hist=bedHist();
+  const cs=ks.map(k=>sleepCalc(DB.sleep[k],hist));
   const avgH=cs.reduce((a,b)=>a+b.h,0)/cs.length;
   const avgS=cs.reduce((a,b)=>a+b.score,0)/cs.length;
   const avgEff=cs.reduce((a,b)=>a+b.eff,0)/cs.length;
-  const late=ks.filter(k=>DB.sleep[k].bed>='23:45'||DB.sleep[k].bed<'05:00').length;
-  const longLat=ks.filter(k=>(+DB.sleep[k].lat||0)>30).length;
-  const awDays=ks.filter(k=>(+DB.sleep[k].awake||0)>=2).length;
-  const bedSet={};ks.forEach(k=>bedSet[DB.sleep[k].bed]=1);
+  // 晚睡改为数值比较（旧字符串比较有 '23:30'<'05:00' 的字典序 bug）
+  const late=cs.filter(c=>{const m=bedMinutes(c.bed);return m!==null&&(m%1440>=23*60+45||m%1440<5*60);}).length;
+  const awDays=cs.filter(c=>c.awakeN>=2).length;
+  const bedSet={};cs.forEach(c=>bedSet[c.bed]=1);
   const irreg=Object.keys(bedSet).length>=5;
 
   out.push(`近 7 天平均睡 <b>${avgH.toFixed(1)} 小时</b>，睡眠评分 <b>${Math.round(avgS)}</b> 分，平均效率 <b>${Math.round(avgEff)}%</b>。`);
@@ -2423,7 +2459,6 @@ function buildSleepTips(){
   else if(avgH>9) out.push(`睡得偏多（${avgH.toFixed(1)} 小时）。睡太久也会让人昏沉，如果白天依然困，优先看睡眠质量而不是继续加时长。`);
   else out.push(`时长达标 👍 平均 ${avgH.toFixed(1)} 小时在 7–9 小时的健康区间内。`);
   if(late>=3) out.push(`有 <b>${late} 天在 23:45 后才上床</b>。入睡时间偏晚会压缩深睡，是当前最值得先改的一件事。`);
-  if(longLat>=3) out.push(`<b>${longLat} 天躺下超过 30 分钟才睡着</b>，可能是睡前太兴奋或咖啡因摄入太晚，试试睡前 1 小时离开屏幕。`);
   if(awDays>=3) out.push(`<b>${awDays} 天夜醒 2 次以上</b>，睡眠连续性被切断。留意睡前饮水量、房间温度和噪音。`);
   if(avgEff<80&&avgEff>0) out.push(`睡眠效率 <b>${Math.round(avgEff)}%</b>（健康值 85% 以上），卧床时间长但实际睡得少，建议困了再上床，别在床上刷手机。`);
   if(irreg) out.push(`作息不太规律：7 天里上床时间不一致。固定起床时间比固定入睡时间更容易做到，先从起床时间入手。`);
@@ -3275,7 +3310,7 @@ function axis(c,W,h,pad,mn,mx,fmtf){
 function drawSleepChart(){
   const cv=document.getElementById('sleepChart');if(!cv||!cv.clientWidth)return;
   const {c,W,h}=prep(cv,200),pad={l:34,r:16,t:16,b:28},days=last7();
-  const cs=days.map(d=>DB.sleep[d]?sleepCalc(DB.sleep[d]):null);
+  const cs=days.map(d=>DB.sleep[d]?sleepCalc(DB.sleep[d],bedHist()):null);
   if(!cs.some(x=>x)){c.fillStyle='#a9998f';c.font='13px sans-serif';c.textAlign='center';
     c.fillText('记录一晚睡眠就能看到趋势',W/2,h/2);return;}
   const hrs=cs.map(x=>x?x.h:0);
@@ -3336,7 +3371,7 @@ function drawChart2(){
   const series=[
     {name:'饮水',col:'#5f8fa8',v:days.map(d=>{const x=DB.water[d];return x?Math.min(1.3,x.logs.reduce((a,b)=>a+b.ml,0)/gW):0;})},
     {name:'饮食',col:'#c98a2e',v:days.map(d=>Math.min(1.3,(DB.diet[d]||[]).reduce((a,b)=>a+b.k,0)/gK))},
-    {name:'睡眠',col:'#8d7aa0',v:days.map(d=>DB.sleep[d]?Math.min(1.3,sleepCalc(DB.sleep[d]).h/8):0)},
+    {name:'睡眠',col:'#8d7aa0',v:days.map(d=>DB.sleep[d]?Math.min(1.3,sleepCalc(DB.sleep[d],bedHist()).h/8):0)},
     {name:'运动',col:'#5f8d6e',v:days.map(d=>Math.min(1.3,exStat(d).min/gM))}
   ];
   const X=i=>pad.l+(W-pad.l-pad.r)*i/6;
@@ -3368,11 +3403,11 @@ function buildInsight(){
   const wgoalJS=+DB.settings.goal||2000;
   let avgH,avgS,late,tired;
   if(ks.length){
-    const cs=ks.map(k=>sleepCalc(DB.sleep[k]));
+    const cs=ks.map(k=>sleepCalc(DB.sleep[k],bedHist()));
     avgH=cs.reduce((a,b)=>a+b.h,0)/cs.length;
     avgS=Math.round(cs.reduce((a,b)=>a+b.score,0)/cs.length);
-    late=ks.filter(k=>DB.sleep[k].bed>='23:45'||DB.sleep[k].bed<'05:00').length;
-    tired=ks.filter(k=>(+DB.sleep[k].q||3)<=2).length;
+    late=cs.filter(c=>{const m=bedMinutes(c.bed);return m!==null&&(m%1440>=23*60+45||m%1440<5*60);}).length;
+    tired=cs.filter(c=>c.score<=40).length;
   }
   const wmJS=days.reduce((a,d)=>a+exStat(d).min,0),wkJS=days.reduce((a,d)=>a+exStat(d).kcal,0);
   const GJS=kcalGoal(),dsJS=dietSum(),itemsJS=(DB.diet[TODAY]||[]).length;
@@ -3420,7 +3455,7 @@ const POOL=[
 ];
 function genAction(){
   const ks=Object.keys(DB.sleep).sort().slice(-7);
-  const late=ks.filter(k=>DB.sleep[k].bed>='23:45').length;
+  const late=ks.filter(k=>{const m=bedMinutes(sleepCalc(DB.sleep[k],bedHist()).bed);return m!==null&&m%1440>=23*60+45;}).length;
   const wlow=todayTotal()<(+DB.settings.goal||2000)*0.6;
   const exlow=last7().reduce((a,d)=>a+exStat(d).min,0)<150;
   const pool=POOL.map(x=>{
@@ -3677,7 +3712,7 @@ function renderStats(){
 
 /* ---------- 总览 ---------- */
 function renderOverview(){
-  const r=DB.sleep[TODAY],ds=dietSum(),es=exStat(TODAY),sc=sleepCalc(r);
+  const r=DB.sleep[TODAY],ds=dietSum(),es=exStat(TODAY),sc=sleepCalc(r,bedHist());
   const set=(id,v)=>{const el=document.getElementById(id); if(el) el.textContent=v;};
   set('sWater',todayTotal());
   set('sKcal',ds.k);
@@ -4275,6 +4310,7 @@ def sleep_score(r, bed_hist=None):
     return {'score': score, 'grade': sleep_grade(score), 'mode': mode, 'h': h,
             'hib': math.floor(inbed / 6 + 0.5) / 10, 'sleep': sleep_min, 'inbed': inbed,
             'eff': eff, 'bed': bed, 'awakeN': awake_n, 'deep': by['deep'], 'rem': by['rem'],
+            'awakeMin': by['awake'] if has_stages else 0,
             'sDur': math.floor(s_dur + 0.5), 'sReg': math.floor(s_reg + 0.5), 'sAw': s_aw,
             'sDeep': math.floor(s_deep + 0.5), 'sRem': math.floor(s_rem + 0.5)}
 
@@ -4297,14 +4333,19 @@ def insight_metrics(db, today, week_days=None):
     diet = db.get('diet') or {}
     ex = db.get('ex') or {}
 
-    # --- 睡眠：近 7 天均值 + 晚睡/疲惫天数 ---
+    # --- 睡眠：近 7 天均值 + 晚睡/疲惫天数（v2：数值比较，不用字符串字典序） ---
     skeys = sorted(sleep.keys())[-7:]
-    scores = [x for x in (sleep_score(sleep[k]) for k in skeys) if x]
+    bed_hist = db.get('sleepHist') or []
+    scored = [(k, sleep_score(sleep[k], bed_hist)) for k in skeys]
+    scored = [(k, s) for k, s in scored if s]
+    scores = [s for _, s in scored]
     avg_h = rhalf(sum(x['h'] for x in scores) / len(scores), 1) if scores else None
     avg_s = math.floor(sum(x['score'] for x in scores) / len(scores) + 0.5) if scores else None
-    late = sum(1 for k in skeys
-               if str(sleep[k].get('bed', '')) >= '23:45' or str(sleep[k].get('bed', '')) < '05:00')
-    tired = sum(1 for k in skeys if (to_float(sleep[k].get('q'), 3) or 3) <= 2)
+    def _late(s):
+        m = _bed_minutes(s.get('bed', ''))
+        return m is not None and (m % 1440 >= 23 * 60 + 45 or m % 1440 < 5 * 60)
+    late = sum(1 for _, s in scored if _late(s))
+    tired = sum(1 for s in scores if s['score'] <= 40)
 
     # --- 饮水：今日 + 近 7 天日均 ---
     wt_day = sum(to_float(x.get('ml'), 0) or 0

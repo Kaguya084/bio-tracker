@@ -348,6 +348,7 @@ def sleep_score(r, bed_hist=None):
     return {'score': score, 'grade': sleep_grade(score), 'mode': mode, 'h': h,
             'hib': math.floor(inbed / 6 + 0.5) / 10, 'sleep': sleep_min, 'inbed': inbed,
             'eff': eff, 'bed': bed, 'awakeN': awake_n, 'deep': by['deep'], 'rem': by['rem'],
+            'awakeMin': by['awake'] if has_stages else 0,
             'sDur': math.floor(s_dur + 0.5), 'sReg': math.floor(s_reg + 0.5), 'sAw': s_aw,
             'sDeep': math.floor(s_deep + 0.5), 'sRem': math.floor(s_rem + 0.5)}
 
@@ -370,14 +371,19 @@ def insight_metrics(db, today, week_days=None):
     diet = db.get('diet') or {}
     ex = db.get('ex') or {}
 
-    # --- 睡眠：近 7 天均值 + 晚睡/疲惫天数 ---
+    # --- 睡眠：近 7 天均值 + 晚睡/疲惫天数（v2：数值比较，不用字符串字典序） ---
     skeys = sorted(sleep.keys())[-7:]
-    scores = [x for x in (sleep_score(sleep[k]) for k in skeys) if x]
+    bed_hist = db.get('sleepHist') or []
+    scored = [(k, sleep_score(sleep[k], bed_hist)) for k in skeys]
+    scored = [(k, s) for k, s in scored if s]
+    scores = [s for _, s in scored]
     avg_h = rhalf(sum(x['h'] for x in scores) / len(scores), 1) if scores else None
     avg_s = math.floor(sum(x['score'] for x in scores) / len(scores) + 0.5) if scores else None
-    late = sum(1 for k in skeys
-               if str(sleep[k].get('bed', '')) >= '23:45' or str(sleep[k].get('bed', '')) < '05:00')
-    tired = sum(1 for k in skeys if (to_float(sleep[k].get('q'), 3) or 3) <= 2)
+    def _late(s):
+        m = _bed_minutes(s.get('bed', ''))
+        return m is not None and (m % 1440 >= 23 * 60 + 45 or m % 1440 < 5 * 60)
+    late = sum(1 for _, s in scored if _late(s))
+    tired = sum(1 for s in scores if s['score'] <= 40)
 
     # --- 饮水：今日 + 近 7 天日均 ---
     wt_day = sum(to_float(x.get('ml'), 0) or 0

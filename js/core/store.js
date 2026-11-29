@@ -26,6 +26,7 @@ DB.water = DB.water || {}; DB.sleep = DB.sleep || {}; DB.diet = DB.diet || {};
 DB.ex = DB.ex || {}; DB.foods = DB.foods || [];
 DB.sportPlans = DB.sportPlans || []; DB.sportFeedbacks = DB.sportFeedbacks || [];
 DB.steps = DB.steps || {}; DB.journal = DB.journal || {};
+DB.sleepHist = DB.sleepHist || [];  // 就寝时间历史（睡眠规律分用算术平均）
 
 /* 旧版睡眠数组 → 新版对象 */
 Object.keys(DB.sleep).forEach(d => {
