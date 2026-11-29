@@ -324,7 +324,10 @@ def sleep_score(r, bed_hist=None, bed_target='23:30'):
         awake_n = int(to_float(r.get('awake'), 0) or 0)
         bed = str(r.get('bed', '') or '')
         inbed = sleep_min + awake_n * 8
-    h = math.floor(sleep_min / 6 + 0.5) / 10
+    # 午睡补偿：只加到时长分，不稀释深睡/REM 占比
+    nap_min = to_float(r.get('napMin'), 0) or 0
+    total_min = sleep_min + nap_min
+    h = math.floor(total_min / 6 + 0.5) / 10
     s_dur = clamp(100 - abs(h - 8) * 25, 0, 100)
     # 规律参考基准：历史均值70% + 就寝目标30%（无历史退化为纯目标）
     target = _bed_minutes(bed_target)
@@ -350,7 +353,8 @@ def sleep_score(r, bed_hist=None, bed_target='23:30'):
         score = math.floor(s_dur * 0.50 + s_reg * 0.30 + s_aw * 0.20 + 0.5)
     eff = clamp(round(sleep_min / inbed * 100), 0, 100) if inbed else 0
     return {'score': score, 'grade': sleep_grade(score), 'mode': mode, 'h': h,
-            'hib': math.floor(inbed / 6 + 0.5) / 10, 'sleep': sleep_min, 'inbed': inbed,
+            'hib': math.floor(inbed / 6 + 0.5) / 10, 'sleep': sleep_min, 'napMin': nap_min,
+            'totalMin': total_min, 'inbed': inbed,
             'eff': eff, 'bed': bed, 'awakeN': awake_n, 'deep': by['deep'], 'rem': by['rem'],
             'awakeMin': by['awake'] if has_stages else 0,
             'sDur': math.floor(s_dur + 0.5), 'sReg': math.floor(s_reg + 0.5), 'sAw': s_aw,

@@ -815,20 +815,49 @@
     <div class="grid g3">
       <div>
         <div class="card">
-          <h2>😴 昨晚睡得怎么样 <span class="tag">质量 + 时长</span></h2>
-          <div class="form-row">
-            <div class="field"><label>日期</label><input type="date" id="sDate"></div>
-            <div class="field"><label>上床 / 入睡时间</label><input type="time" id="bedtime" value="23:30"></div>
-            <div class="field"><label>起床时间</label><input type="time" id="waketime" value="07:00"></div>
+          <h2>😴 睡眠记录 <span class="tag">夜间 / 午睡</span></h2>
+          <!-- 主 Tab：夜间睡眠 / 午睡 -->
+          <div class="tabbar" style="display:flex;gap:6px;margin-bottom:12px;">
+            <button id="tabNight" class="btn" style="flex:1;" onclick="setSleepInputMode('night')">夜间睡眠</button>
+            <button id="tabNap" class="btn" style="flex:1;" onclick="setSleepInputMode('nap')">午睡</button>
           </div>
-          <div class="form-row">
-            <div class="field"><label>夜醒次数</label>
-              <input type="number" id="awake" value="0" min="0" max="10" oninput="previewSleep()"></div>
+          <!-- 夜间模式 -->
+          <div id="nightForm">
+            <div class="form-row">
+              <div class="field"><label>日期</label><input type="date" id="sDate"></div>
+              <div class="field"><label>上床 / 入睡时间</label><input type="time" id="bedtime" value="23:30"></div>
+              <div class="field"><label>起床时间</label><input type="time" id="waketime" value="07:00"></div>
+            </div>
+            <div class="form-row">
+              <div class="field"><label>夜醒次数</label>
+                <input type="number" id="awake" value="0" min="0" max="10" oninput="previewSleep()"></div>
+            </div>
+            <div class="hint" style="margin:-4px 0 8px;font-size:11px;">跨夜睡眠归到起床那天（日期即起床日期）</div>
+          </div>
+          <!-- 午睡模式 -->
+          <div id="napForm" style="display:none;">
+            <div class="form-row">
+              <div class="field"><label>日期</label><input type="date" id="napDate"></div>
+            </div>
+            <div class="hint" style="margin:-4px 0 8px;font-size:11px;">午睡发生那天；计入当天睡眠总时长，不影响深睡/REM 占比</div>
+            <!-- 子 Tab：按时长 / 按起止时间 -->
+            <div style="display:flex;gap:6px;margin-bottom:10px;">
+              <button id="tabNapDur" class="btn" style="flex:1;font-size:12px;" onclick="setNapSubMode('duration')">按时长</button>
+              <button id="tabNapRange" class="btn" style="flex:1;font-size:12px;" onclick="setNapSubMode('range')">按起止时间</button>
+            </div>
+            <div id="napDurForm" class="form-row">
+              <div class="field"><label>午睡时长（分钟）</label>
+                <input type="number" id="napDuration" value="30" min="1" max="240"></div>
+            </div>
+            <div id="napRangeForm" class="form-row" style="display:none;">
+              <div class="field"><label>开始</label><input type="time" id="napStart" value="13:00"></div>
+              <div class="field"><label>结束</label><input type="time" id="napEnd" value="13:30"></div>
+            </div>
           </div>
           <div id="sPreview" class="picked show" style="background:rgba(255,255,255,.7);border:1px dashed rgba(181,72,90,.35);color:var(--ink-soft);">
             填好上面的信息，这里会实时算出时长和评分
           </div>
-          <button class="btn" style="margin-top:12px;" onclick="addSleep()">保存昨晚的记录</button>
+          <button class="btn" style="margin-top:12px;" id="sleepSaveBtn" onclick="addSleep()">保存记录</button>
         </div>
 
         <div class="card">
@@ -1283,14 +1312,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=23"></script>
-<script src="./js/core/util.js?v=23"></script>
-<script src="./js/core/bus.js?v=23"></script>
-<script src="./js/core/store.js?v=23"></script>
-<script src="./js/core/auth.js?v=23"></script>
-<script src="./js/core/sync.js?v=23"></script>
-<script src="./js/ai/guard.js?v=23"></script>
-<script src="./js/schedule/bridge.js?v=23"></script>
+<script src="./js/ai/pyverify.js?v=24"></script>
+<script src="./js/core/util.js?v=24"></script>
+<script src="./js/core/bus.js?v=24"></script>
+<script src="./js/core/store.js?v=24"></script>
+<script src="./js/core/auth.js?v=24"></script>
+<script src="./js/core/sync.js?v=24"></script>
+<script src="./js/ai/guard.js?v=24"></script>
+<script src="./js/schedule/bridge.js?v=24"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -1490,6 +1519,52 @@ function stageMinutes(s){
   if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a)return 0;
   return (b-a)/60000;
 }
+/* ===== 睡眠 session 切分与分类（多段睡眠 + 午睡）=====
+   规则（K 确认 2026-11-29）：
+   - 相邻段间隔 > 120 分钟 → 新 session
+   - 主睡眠：起床日 === d 且含非空 type 阶段的段
+   - 午睡：含空 type 段 + 起始小时 ∈ [10,17) + 时长 < 240 分钟；归发生当天
+   - 上一天残留段丢弃 */
+const SESSION_GAP_MIN=120;
+function localDate(ts){const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function splitSessions(stages){
+  const out=[];let cur=[];
+  (stages||[]).forEach(s=>{
+    const a=Date.parse(s.start);
+    if(cur.length){
+      const prevEnd=Date.parse(cur[cur.length-1].end);
+      if(Number.isFinite(a)&&Number.isFinite(prevEnd)&&(a-prevEnd)/60000>SESSION_GAP_MIN){out.push(cur);cur=[];}
+    }
+    cur.push(s);
+  });
+  if(cur.length)out.push(cur);
+  return out.map(ss=>{
+    const starts=ss.map(s=>Date.parse(s.start)).filter(Number.isFinite);
+    const ends=ss.map(s=>Date.parse(s.end)).filter(Number.isFinite);
+    const start=starts.length?Math.min(...starts):NaN;
+    const end=ends.length?Math.max(...ends):NaN;
+    const minutes=ss.reduce((a,s)=>a+stageMinutes(s),0);
+    // 睡眠阶段只看 core/deep/rem；Awake 不算（午睡段常伴随 Awake，不能因此误判为夜间）
+    const hasStage=ss.some(s=>{const t=String(s.type||'').toLowerCase();return t==='core'||t==='deep'||t==='rem';});
+    return {stages:ss,start,end,minutes,wakeDate:Number.isFinite(end)?localDate(end):'',
+      startHour:Number.isFinite(start)?new Date(start).getHours():-1,hasStage};
+  });
+}
+function classifySessions(sessions,d){
+  // 主睡眠：起床日在 d 且含阶段；多个取时长最长
+  const mains=(sessions||[]).filter(s=>s.wakeDate===d&&s.hasStage).sort((a,b)=>b.minutes-a.minutes);
+  // 午睡：空 type + 时间窗口 + 时长上限；可能有多个，按归属日聚合
+  const naps=(sessions||[]).filter(s=>!s.hasStage&&s.startHour>=10&&s.startHour<17&&s.minutes<240);
+  const napByDate={};
+  naps.forEach(s=>{
+    const day=localDate(s.start);
+    const emptyMin=s.stages.filter(x=>String(x.type||'')==='').reduce((a,x)=>a+stageMinutes(x),0);
+    if(!napByDate[day])napByDate[day]={date:day,minutes:0,count:0};
+    napByDate[day].minutes+=emptyMin;napByDate[day].count++;
+  });
+  const skipped=(sessions||[]).filter(s=>s!==mains[0]&&!naps.includes(s)).length;
+  return {main:mains[0]||null,naps:Object.values(napByDate),skipped};
+}
 /* 睡眠聚合：各阶段分钟 + 总睡眠 + 卧床 + 入睡时刻（最早 start 的本地 HH:MM） */
 function sleepSummary(stages){
   const by={core:0,deep:0,rem:0,awake:0};
@@ -1534,7 +1609,8 @@ function parseHealthPayload(text){
       sl.stages.forEach((s,i)=>{
         if(!s||typeof s!=='object')return;
         const t=String(s.type||'').toLowerCase();
-        if(!TYPES[t]){errors.push('睡眠第'+(i+1)+'段类型无效：'+s.type);return;}
+        // 空 type 是 Apple 对短午睡的原始睡眠段（不生成阶段），保留供午睡识别
+        if(t&&!TYPES[t]){errors.push('睡眠第'+(i+1)+'段类型无效：'+s.type);return;}
         if(isNaN(Date.parse(s.start))||isNaN(Date.parse(s.end))){
           errors.push('睡眠第'+(i+1)+'段时间格式无效');return;
         }
@@ -1580,10 +1656,25 @@ function applyHealthData(data){
   }
   if(data.sleep){
     if(data.sleep.stages){
-      // 增强模式：只存 stages（旧字段已全部移除）
-      DB.sleep[d]={stages:data.sleep.stages};
-      const sm=sleepSummary(data.sleep.stages);
-      applied.push('睡眠 '+sm.sleep.toFixed(0)+' 分钟（'+data.sleep.stages.length+' 段）');
+      // 多段睡眠：切分 → 分类 → 只取起床日在 d 的主睡眠段
+      const sessions=splitSessions(data.sleep.stages);
+      const cls=classifySessions(sessions,d);
+      if(cls.main){
+        DB.sleep[d]={stages:cls.main.stages};   // 覆盖当天，不残留旧段
+        const sm=sleepSummary(cls.main.stages);
+        applied.push('睡眠 '+sm.sleep.toFixed(0)+' 分钟（'+cls.main.stages.length+' 段）');
+      }else{
+        applied.push('⚠️ 未找到'+d+'起床的睡眠数据（跳过）');
+      }
+      // 午睡归发生当天；napFrom 防重复导入累加
+      cls.naps.forEach(nap=>{
+        const cur=DB.sleep[nap.date]||{};
+        const prevFrom=cur.napFrom;
+        const addMin=(prevFrom===d)?0:(cur.napMin||0);  // 同来源重导→替换，不累加
+        DB.sleep[nap.date]=Object.assign({},cur,{napMin:addMin+nap.minutes,napFrom:d});
+        applied.push('午睡 '+Math.round(nap.minutes)+' 分钟→'+nap.date.slice(5));
+      });
+      if(cls.skipped)applied.push('跳过 '+cls.skipped+' 段（非当天起床）');
     }else{
       // 基础模式：时长 + 中断 + 入睡时刻（就寝规律累积用）
       DB.sleep[d]={min:data.sleep.min,awake:data.sleep.awake||0,bed:data.sleep.bed||''};
@@ -2327,7 +2418,10 @@ function sleepCalc(r,bedHist){
     sleepMin=+r.min||0;awakeN=+r.awake||0;bed=r.bed||'';
     inbed=sleepMin+awakeN*8;   // 基础模式无阶段，卧床近似
   }
-  const h=Math.round(sleepMin/6)/10;
+  // 午睡补偿：只加到时长分，不稀释深睡/REM 占比
+  const napMin=+r.napMin||0;
+  const totalMin=sleepMin+napMin;
+  const h=Math.round(totalMin/6)/10;
   const sDur=clamp(100-Math.abs(h-8)*25,0,100);
   // 就寝规律：历史均值70% + 就寝目标30%（无历史退化为纯目标）
   const ref=bedRef(bedHist||[]);
@@ -2348,7 +2442,7 @@ function sleepCalc(r,bedHist){
   }
   const eff=sleepMin&&inbed?clamp(Math.round(sleepMin/inbed*100),0,100):0;
   return {score,grade:sleepGrade(score),mode,h,hib:Math.round(inbed/6)/10,
-    sleep:sleepMin,inbed,eff,bed,awakeN,deep,rem,awakeMin,
+    sleep:sleepMin,napMin,totalMin,inbed,eff,bed,awakeN,deep,rem,awakeMin,
     sDur:Math.round(sDur),sReg:Math.round(sReg),sAw,sDeep:Math.round(sDeep),sRem:Math.round(sRem)};
 }
 /* 本地就寝历史（规律分用算术平均，最多 30 天） */
@@ -2395,13 +2489,53 @@ function previewSleep(){
     `睡眠 <b style="color:var(--rose)">${c.h}h</b> ｜ 规律 <b>${c.sReg}</b> ｜ 中断 <b>${c.sAw}</b>
      ｜ 评分 <b style="color:var(--gold);font-size:15px">${c.score}</b> 分（${c.grade}）`;
 }
+/* 手动录入：主 Tab（夜间/午睡）+ 子 Tab（时长/起止时间） */
+let sleepInputMode='night',napSubMode='duration';
+function setSleepInputMode(mode){
+  sleepInputMode=mode;
+  const nf=document.getElementById('nightForm'),pf=document.getElementById('napForm');
+  if(nf)nf.style.display=mode==='night'?'':'none';
+  if(pf)pf.style.display=mode==='nap'?'':'none';
+  const tn=document.getElementById('tabNight'),tp=document.getElementById('tabNap');
+  if(tn)tn.classList.toggle('active',mode==='night');
+  if(tp)tp.classList.toggle('active',mode==='nap');
+  const prev=document.getElementById('sPreview');
+  if(prev)prev.textContent=mode==='night'?'填好上面的信息，这里会实时算出时长和评分':'午睡只计入当天总时长，不参与深睡/REM 占比';
+  const btn=document.getElementById('sleepSaveBtn');
+  if(btn)btn.textContent=mode==='night'?'保存夜间记录':'保存午睡记录';
+}
+function setNapSubMode(mode){
+  napSubMode=mode;
+  const d=document.getElementById('napDurForm'),r=document.getElementById('napRangeForm');
+  if(d)d.style.display=mode==='duration'?'':'none';
+  if(r)r.style.display=mode==='range'?'':'none';
+  const td=document.getElementById('tabNapDur'),tr=document.getElementById('tabNapRange');
+  if(td)td.classList.toggle('active',mode==='duration');
+  if(tr)tr.classList.toggle('active',mode==='range');
+}
 function addSleep(){
-  const d=document.getElementById('sDate').value||TODAY;
-  const bed=document.getElementById('bedtime').value,wake=document.getElementById('waketime').value;
-  let mins=(+wake.slice(0,2)*60+ +wake.slice(3))-(+bed.slice(0,2)*60+ +bed.slice(3));
-  if(mins<=0)mins+=1440;
-  const awake=+document.getElementById('awake').value||0;
-  DB.sleep[d]={min:mins,awake,bed};   // 基础模式结构
+  if(sleepInputMode==='nap'){
+    // 午睡：日期即发生日（也是起床日语义），只更新 napMin，不覆盖夜间 stages
+    const d=document.getElementById('napDate').value||TODAY;
+    let mins=0;
+    if(napSubMode==='duration'){
+      mins=+document.getElementById('napDuration').value||0;
+    }else{
+      const a=document.getElementById('napStart').value,b=document.getElementById('napEnd').value;
+      mins=(+b.slice(0,2)*60+ +b.slice(3))-(+a.slice(0,2)*60+ +a.slice(3));
+      if(mins<=0)mins+=1440;
+    }
+    if(mins<=0){alert('午睡时长需大于 0');return;}
+    DB.sleep[d]=Object.assign({},DB.sleep[d]||{},{napMin:mins,napFrom:'manual'});
+  }else{
+    // 夜间：日期即起床日期
+    const d=document.getElementById('sDate').value||TODAY;
+    const bed=document.getElementById('bedtime').value,wake=document.getElementById('waketime').value;
+    let mins=(+wake.slice(0,2)*60+ +wake.slice(3))-(+bed.slice(0,2)*60+ +bed.slice(3));
+    if(mins<=0)mins+=1440;
+    const awake=+document.getElementById('awake').value||0;
+    DB.sleep[d]={min:mins,awake,bed};   // 基础模式结构（覆盖当天夜间）
+  }
   rebuildBedHist();
   save();renderAll();
 }
@@ -2436,13 +2570,17 @@ function renderSleep(){
     // 阶段明细（仅增强模式）
     const box=document.getElementById('sleepStages');
     if(box){
-      if(cur.mode==='增强'&&DB.sleep[TODAY]&&DB.sleep[TODAY].stages){
+      const rec=DB.sleep[TODAY]||DB.sleep[ks[ks.length-1]];
+      const bits=[];
+      if(cur.mode==='增强'&&rec&&rec.stages){
         const parts={deep:cur.deep,rem:cur.rem,core:cur.sleep-cur.deep-cur.rem,awake:cur.awakeMin};
-        box.innerHTML='<b>睡眠阶段</b> '+['deep','rem','core','awake']
+        bits.push('<b>睡眠阶段</b> '+['deep','rem','core','awake']
           .map(t=>({deep:'深睡',rem:'REM',core:'核心',awake:'清醒'})[t]+' '+Math.round(parts[t]||0)+'分')
-          .join(' · ');
-        box.classList.remove('hide');
-      }else{box.classList.add('hide');}
+          .join(' · '));
+      }
+      if(cur.napMin>0)bits.push('<b>午睡补偿</b> '+Math.round(cur.napMin)+' 分（计入总时长）');
+      if(bits.length){box.innerHTML=bits.join('<br>');box.classList.remove('hide');}
+      else box.classList.add('hide');
     }
   }
   const list=[...ks].reverse();
@@ -3943,6 +4081,8 @@ function renderAll(){
    6. 启动区（含修改2：示例数据初始化必须在所有 const 初始化之后）
    ================================================================= */
 document.getElementById('sDate').value=TODAY;
+document.getElementById('napDate').value=TODAY;
+setSleepInputMode('night');setNapSubMode('duration');
 document.getElementById('eDate').value=TODAY;
 
 (function initSampleData(){
@@ -4312,7 +4452,10 @@ def sleep_score(r, bed_hist=None, bed_target='23:30'):
         awake_n = int(to_float(r.get('awake'), 0) or 0)
         bed = str(r.get('bed', '') or '')
         inbed = sleep_min + awake_n * 8
-    h = math.floor(sleep_min / 6 + 0.5) / 10
+    # 午睡补偿：只加到时长分，不稀释深睡/REM 占比
+    nap_min = to_float(r.get('napMin'), 0) or 0
+    total_min = sleep_min + nap_min
+    h = math.floor(total_min / 6 + 0.5) / 10
     s_dur = clamp(100 - abs(h - 8) * 25, 0, 100)
     # 规律参考基准：历史均值70% + 就寝目标30%（无历史退化为纯目标）
     target = _bed_minutes(bed_target)
@@ -4338,7 +4481,8 @@ def sleep_score(r, bed_hist=None, bed_target='23:30'):
         score = math.floor(s_dur * 0.50 + s_reg * 0.30 + s_aw * 0.20 + 0.5)
     eff = clamp(round(sleep_min / inbed * 100), 0, 100) if inbed else 0
     return {'score': score, 'grade': sleep_grade(score), 'mode': mode, 'h': h,
-            'hib': math.floor(inbed / 6 + 0.5) / 10, 'sleep': sleep_min, 'inbed': inbed,
+            'hib': math.floor(inbed / 6 + 0.5) / 10, 'sleep': sleep_min, 'napMin': nap_min,
+            'totalMin': total_min, 'inbed': inbed,
             'eff': eff, 'bed': bed, 'awakeN': awake_n, 'deep': by['deep'], 'rem': by['rem'],
             'awakeMin': by['awake'] if has_stages else 0,
             'sDur': math.floor(s_dur + 0.5), 'sReg': math.floor(s_reg + 0.5), 'sAw': s_aw,
@@ -4540,6 +4684,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=23"></script>
+<script src="./js/ai/pybridge.js?v=24"></script>
 </body>
 </html>
