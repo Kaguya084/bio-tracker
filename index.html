@@ -1286,14 +1286,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=14"></script>
-<script src="./js/core/util.js?v=14"></script>
-<script src="./js/core/bus.js?v=14"></script>
-<script src="./js/core/store.js?v=14"></script>
-<script src="./js/core/auth.js?v=14"></script>
-<script src="./js/core/sync.js?v=14"></script>
-<script src="./js/ai/guard.js?v=14"></script>
-<script src="./js/schedule/bridge.js?v=14"></script>
+<script src="./js/ai/pyverify.js?v=15"></script>
+<script src="./js/core/util.js?v=15"></script>
+<script src="./js/core/bus.js?v=15"></script>
+<script src="./js/core/store.js?v=15"></script>
+<script src="./js/core/auth.js?v=15"></script>
+<script src="./js/core/sync.js?v=15"></script>
+<script src="./js/ai/guard.js?v=15"></script>
+<script src="./js/schedule/bridge.js?v=15"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -1529,6 +1529,8 @@ function applyHealthData(data){
   if(data.steps!==undefined){
     const st=DB.steps[d]||(DB.steps[d]={goal:8000,logs:[],synced:0});
     st.synced=data.steps;
+    // 覆盖：先移除当天旧的"健康 App 导入"log，保留手动记录，再写入新值
+    st.logs=(st.logs||[]).filter(x=>x&&x.t!=='健康 App 导入');
     st.logs.push({t:'健康 App 导入',v:data.steps,ts:Date.now()});
     applied.push('步数 '+data.steps);
   }
@@ -1543,9 +1545,12 @@ function applyHealthData(data){
     applied.push('睡眠 '+data.sleep.min+' 分钟');
   }
   if(data.ex&&data.ex.length){
+    // 覆盖：快捷指令传的是"今天全部"快照，先清掉当天旧的导入记录，保留手动记录
     const arr=DB.ex[d]||(DB.ex[d]=[]);
-    data.ex.forEach(x=>arr.push({t:x.t,min:x.min,int:'中',kcal:x.kcal,note:'健康 App 导入'}));
-    applied.push('运动 '+data.ex.length+' 项');
+    const kept=arr.filter(x=>!(x&&x.note==='健康 App 导入'));
+    const fresh=data.ex.map(x=>({t:x.t,min:x.min,int:'中',kcal:x.kcal,note:'健康 App 导入'}));
+    DB.ex[d]=kept.concat(fresh);
+    applied.push('运动 '+data.ex.length+' 项（覆盖旧导入）');
   }
   if(applied.length){
     // 写入时间戳，避免随后 Sync.pull() 用云端旧值覆盖刚导入的数据
@@ -4298,6 +4303,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=14"></script>
+<script src="./js/ai/pybridge.js?v=15"></script>
 </body>
 </html>
