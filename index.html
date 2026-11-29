@@ -1287,14 +1287,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=17"></script>
-<script src="./js/core/util.js?v=17"></script>
-<script src="./js/core/bus.js?v=17"></script>
-<script src="./js/core/store.js?v=17"></script>
-<script src="./js/core/auth.js?v=17"></script>
-<script src="./js/core/sync.js?v=17"></script>
-<script src="./js/ai/guard.js?v=17"></script>
-<script src="./js/schedule/bridge.js?v=17"></script>
+<script src="./js/ai/pyverify.js?v=18"></script>
+<script src="./js/core/util.js?v=18"></script>
+<script src="./js/core/bus.js?v=18"></script>
+<script src="./js/core/store.js?v=18"></script>
+<script src="./js/core/auth.js?v=18"></script>
+<script src="./js/core/sync.js?v=18"></script>
+<script src="./js/ai/guard.js?v=18"></script>
+<script src="./js/schedule/bridge.js?v=18"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -2330,11 +2330,11 @@ function bedMinutes(hhmm){
 function sleepCalc(r,bedHist){
   if(!r)return null;
   const hasStages=Array.isArray(r.stages)&&r.stages.length>0;
-  let sleepMin=0,inbed=0,awakeN=0,bed='',deep=0,rem=0;
+  let sleepMin=0,inbed=0,awakeN=0,bed='',deep=0,rem=0,awakeMin=0;
   if(hasStages){
     const sm=sleepSummary(r.stages);
     sleepMin=sm.sleep;inbed=sm.inbed;awakeN=sm.awakeCount;bed=sm.bed;
-    deep=sm.by.deep;rem=sm.by.rem;
+    deep=sm.by.deep;rem=sm.by.rem;awakeMin=sm.by.awake;
   }else{
     sleepMin=+r.min||0;awakeN=+r.awake||0;bed=r.bed||'';
     inbed=sleepMin+awakeN*8;   // 基础模式无阶段，卧床近似
@@ -2361,7 +2361,7 @@ function sleepCalc(r,bedHist){
   }
   const eff=sleepMin&&inbed?clamp(Math.round(sleepMin/inbed*100),0,100):0;
   return {score,grade:sleepGrade(score),mode,h,hib:Math.round(inbed/6)/10,
-    sleep:sleepMin,inbed,eff,bed,awakeN,deep,rem,awakeMin:hasStages?sm.by.awake:0,
+    sleep:sleepMin,inbed,eff,bed,awakeN,deep,rem,awakeMin,
     sDur:Math.round(sDur),sReg:Math.round(sReg),sAw,sDeep:Math.round(sDeep),sRem:Math.round(sRem)};
 }
 /* 本地就寝历史（规律分用算术平均，最多 30 天） */
@@ -4511,6 +4511,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=17"></script>
+<script src="./js/ai/pybridge.js?v=18"></script>
 </body>
 </html>
