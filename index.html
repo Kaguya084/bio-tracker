@@ -847,7 +847,7 @@
           <div class="legend">
             <span><i style="background:#8d7aa0"></i>睡眠时长（柱，小时）</span>
             <span><i style="background:#e0a52c"></i>睡眠评分（线，0-100）</span>
-            <span><i style="background:rgba(95,141,110,.4)"></i>7–9 小时健康区间</span>
+            <span><i style="background:rgba(95,141,110,.4)"></i>目标区间（睡眠页可设置）</span>
           </div>
         </div>
       </div>
@@ -878,6 +878,12 @@
             <div class="score-row"><span id="sl5">REM</span><div class="mb"><i id="sc5" style="width:0%;background:#e0a52c"></i></div><b id="sv5">-</b></div>
           </div>
           <div id="sleepStages" class="hint hide" style="margin-top:10px;font-size:12px;"></div>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:12px;font-size:12px;color:var(--ink-soft);">
+            <label for="sleepGoalInput">🎯 睡眠目标</label>
+            <input type="number" id="sleepGoalInput" min="4" max="14" step="0.5" value="8"
+              onchange="setSleepGoal(this.value)" style="width:64px;">
+            <span>小时</span>
+          </div>
           <div style="font-size:12px;color:var(--ink-soft);margin-top:12px;line-height:1.9;">
             卧床 <b id="sInbed">--</b> ｜ 实际睡眠 <b id="sReal">--</b> ｜ 效率 <b id="sEff">--</b>
           </div>
@@ -1287,14 +1293,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=18"></script>
-<script src="./js/core/util.js?v=18"></script>
-<script src="./js/core/bus.js?v=18"></script>
-<script src="./js/core/store.js?v=18"></script>
-<script src="./js/core/auth.js?v=18"></script>
-<script src="./js/core/sync.js?v=18"></script>
-<script src="./js/ai/guard.js?v=18"></script>
-<script src="./js/schedule/bridge.js?v=18"></script>
+<script src="./js/ai/pyverify.js?v=19"></script>
+<script src="./js/core/util.js?v=19"></script>
+<script src="./js/core/bus.js?v=19"></script>
+<script src="./js/core/store.js?v=19"></script>
+<script src="./js/core/auth.js?v=19"></script>
+<script src="./js/core/sync.js?v=19"></script>
+<script src="./js/ai/guard.js?v=19"></script>
+<script src="./js/schedule/bridge.js?v=19"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -2369,6 +2375,12 @@ function bedHist(){
   if(Array.isArray(DB.sleepHist)&&DB.sleepHist.length)return DB.sleepHist;
   try{return JSON.parse(localStorage.getItem('bio_bedtime_hist')||'[]');}catch(e){return [];}
 }
+function sleepGoal(){const v=+(DB.settings&&DB.settings.sleepGoal);return v>=4&&v<=14?v:8;}
+function setSleepGoal(v){
+  const n=+v;
+  if(!(n>=4&&n<=14)){alert('睡眠目标请填 4~14 小时');document.getElementById('sleepGoalInput').value=sleepGoal();return;}
+  DB.settings.sleepGoal=n;save();renderAll();
+}
 function previewSleep(){
   // 手动录入 = 基础模式：上床/起床算时长，入睡耗时并入夜醒估计
   const bed=document.getElementById('bedtime').value,wake=document.getElementById('waketime').value;
@@ -2455,9 +2467,10 @@ function buildSleepTips(){
   const irreg=Object.keys(bedSet).length>=5;
 
   out.push(`近 7 天平均睡 <b>${avgH.toFixed(1)} 小时</b>，睡眠评分 <b>${Math.round(avgS)}</b> 分，平均效率 <b>${Math.round(avgEff)}%</b>。`);
-  if(avgH<7) out.push(`时长偏少（目标 7–9 小时），每天差 ${(7-avgH).toFixed(1)} 小时，一周就欠下约 ${((7-avgH)*7).toFixed(1)} 小时的「睡眠债」。建议把上床时间提前 20 分钟试试。`);
-  else if(avgH>9) out.push(`睡得偏多（${avgH.toFixed(1)} 小时）。睡太久也会让人昏沉，如果白天依然困，优先看睡眠质量而不是继续加时长。`);
-  else out.push(`时长达标 👍 平均 ${avgH.toFixed(1)} 小时在 7–9 小时的健康区间内。`);
+  const goalH=sleepGoal();
+  if(avgH<goalH-0.5) out.push(`时长偏少（你的目标 ${goalH} 小时），每天差 ${(goalH-avgH).toFixed(1)} 小时，一周就欠下约 ${((goalH-avgH)*7).toFixed(1)} 小时的「睡眠债」。建议把上床时间提前 20 分钟试试。`);
+  else if(avgH>goalH+1) out.push(`睡得偏多（${avgH.toFixed(1)} 小时，目标 ${goalH} 小时）。睡太久也会让人昏沉，如果白天依然困，优先看睡眠质量而不是继续加时长。`);
+  else out.push(`时长达标 👍 平均 ${avgH.toFixed(1)} 小时，接近你设定的 ${goalH} 小时目标。`);
   if(late>=3) out.push(`有 <b>${late} 天在 23:45 后才上床</b>。入睡时间偏晚会压缩深睡，是当前最值得先改的一件事。`);
   if(awDays>=3) out.push(`<b>${awDays} 天夜醒 2 次以上</b>，睡眠连续性被切断。留意睡前饮水量、房间温度和噪音。`);
   if(avgEff<80&&avgEff>0) out.push(`睡眠效率 <b>${Math.round(avgEff)}%</b>（健康值 85% 以上），卧床时间长但实际睡得少，建议困了再上床，别在床上刷手机。`);
@@ -3311,26 +3324,34 @@ function drawSleepChart(){
   const cv=document.getElementById('sleepChart');if(!cv||!cv.clientWidth)return;
   const {c,W,h}=prep(cv,200),pad={l:34,r:16,t:16,b:28},days=last7();
   const cs=days.map(d=>DB.sleep[d]?sleepCalc(DB.sleep[d],bedHist()):null);
-  if(!cs.some(x=>x)){c.fillStyle='#a9998f';c.font='13px sans-serif';c.textAlign='center';
+  const have=cs.map((x,i)=>x?i:-1).filter(i=>i>=0);
+  if(!have.length){c.fillStyle='#a9998f';c.font='13px sans-serif';c.textAlign='center';
     c.fillText('记录一晚睡眠就能看到趋势',W/2,h/2);return;}
-  const hrs=cs.map(x=>x?x.h:0);
-  let mn=Math.min(...hrs.filter(x=>x>0))-0.8,mx=Math.max(...hrs)+0.6;if(mx-mn<2)mx=mn+2;
+  if(have.length<2){c.fillStyle='#a9998f';c.font='13px sans-serif';c.textAlign='center';
+    c.fillText('再记录一天就能看到趋势',W/2,h/2);return;}
+  // 只取有数据的日子算极值，缺失日不参与（避免 0 小时假数据污染坐标）
+  const valid=have.map(i=>cs[i]);
+  const goalH=sleepGoal();
+  const vals=valid.map(x=>x.h).concat([goalH]);
+  let mn=Math.min(...vals)-0.8,mx=Math.max(...vals)+0.6;if(mx-mn<2)mx=mn+2;
   const X=i=>pad.l+(W-pad.l-pad.r)*(i+0.5)/7;
   const Y=v=>pad.t+(h-pad.t-pad.b)*(1-(v-mn)/(mx-mn));
   axis(c,W,h,pad,mn,mx,v=>v.toFixed(1)+'h');
-  if(mx>7&&mn<9){const a=Y(Math.max(7,mn)),b=Y(Math.min(9,mx));
-    c.fillStyle='rgba(95,141,110,.14)';c.fillRect(pad.l,Math.min(a,b),W-pad.l-pad.r,Math.abs(a-b));}
+  // 目标区间：目标 ±0.5h
+  const lo=Math.max(mn,goalH-0.5),hi=Math.min(mx,goalH+0.5);
+  if(hi>lo){const a=Y(hi),b=Y(lo);
+    c.fillStyle='rgba(95,141,110,.14)';c.fillRect(pad.l,a,W-pad.l-pad.r,b-a);}
   const bw=(W-pad.l-pad.r)/7*0.36;
-  hrs.forEach((v,i)=>{
-    const bh=Math.max(0,(h-pad.t-pad.b)*(1-(v-mn)/(mx-mn)));
+  // 只画有数据的柱子
+  have.forEach(i=>{
+    const v=cs[i].h,bh=Math.max(0,(h-pad.t-pad.b)*(1-(v-mn)/(mx-mn)));
     c.fillStyle='rgba(141,122,160,.55)';
     c.fillRect(X(i)-bw,pad.t+(h-pad.t-pad.b)-bh,bw,bh);
   });
-  const pts=cs.map((x,i)=>x?{x:X(i),y:Y(x.score/100*(mx-mn)+mn)}:null).filter(Boolean);
-  if(pts.length>1){
-    c.beginPath();pts.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));
-    c.strokeStyle='#e0a52c';c.lineWidth=2.5;c.lineJoin='round';c.stroke();
-  }
+  // 评分折线：只连有数据的点
+  const pts=have.map(i=>({x:X(i),y:Y(cs[i].score/100*(mx-mn)+mn)}));
+  c.beginPath();pts.forEach((p,i)=>i?c.lineTo(p.x,p.y):c.moveTo(p.x,p.y));
+  c.strokeStyle='#e0a52c';c.lineWidth=2.5;c.lineJoin='round';c.stroke();
   pts.forEach(p=>{c.beginPath();c.arc(p.x,p.y,3.8,0,7);c.fillStyle='#e0a52c';c.fill();
     c.strokeStyle='#fff';c.lineWidth=2;c.stroke();});
   days.forEach((d,i)=>{c.fillStyle='#9c8f90';c.font='10px sans-serif';c.textAlign='center';
@@ -3492,6 +3513,7 @@ function loadSettings(){
   set('height',s.height||170);set('age',s.age||30);set('sex',s.sex||'f');
   set('act',s.act||1.55);set('adj',s.adj!==undefined?s.adj:0);
   set('goalMin',s.goalMin||30);set('goalKcal',s.goalKcal||200);
+  set('sleepGoalInput',sleepGoal());
   // apiKey 已从前端移除（服务端托管）；清理历史遗留的明文密钥
   if(s.apiKey){delete s.apiKey;save();}
   applyTheme(s.theme);
@@ -4511,6 +4533,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=18"></script>
+<script src="./js/ai/pybridge.js?v=19"></script>
 </body>
 </html>
