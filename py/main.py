@@ -231,6 +231,392 @@ def sp_to_payload(s):
 
 
 # =================================================================
+# 分区二·B：运动计划规则引擎（从 index.html 的 JS 迁入）
+# 决策全部在这里产出；显示文案是规则的自然语言映射，不含 AI。
+# =================================================================
+SP_TIME_SLOTS = [
+    ('07:00 起床后', '上午'),
+    ('12:30 午饭后', '下午'),
+    ('17:30 晚饭前', '下午'),
+    ('21:00 晚自习后', '晚上'),
+]
+SP_TRIGGERS = {
+    '07:00 起床后': '起床洗漱完立刻出门，不等手机',
+    '12:30 午饭后': '吃完午饭放下餐盘直接去',
+    '17:30 晚饭前': '下午最后一节课结束后直接去',
+    '21:00 晚自习后': '离开自习室回宿舍前顺路完成',
+}
+SP_DIFF = {
+    '没时间': '把单次时长压缩，并挪到更靠前的空档',
+    '太累': '降低强度、缩短时长，换成恢复性活动',
+    '场地不方便': '改到宿舍或楼下空地，去掉器材依赖',
+    '忘记': '绑定到一个固定动作作为触发点',
+    '不想做': '换成你偏好的运动形式',
+    '天气不好': '改为室内版本',
+}
+INTENSITY_ORDER = ['低', '中', '高']
+DEFAULT_WHEN = '周一 07:00 起床后'
+
+
+def norm_action(a):
+    """兼容旧计划：缺 slot/intensity/trigger 一律补默认值，不丢字段。"""
+    a = a or {}
+    when = str(a.get('when') or DEFAULT_WHEN)
+    parts = when.split(' ')
+    return {
+        'when': when,
+        'slot': a.get('slot') or (parts[1] if len(parts) > 1 else '07:00 起床后'),
+        'where': a.get('where') or '操场',
+        'action_type': a.get('action_type') or '快走',
+        'duration_min': int(clamp(to_float(a.get('duration_min'), 30) or 30, 10, 120)),
+        'intensity': a.get('intensity') or '低',
+        'trigger': a.get('trigger') or '固定时间一到就开始',
+    }
+
+
+def sp_free_slots(profile):
+    busy = ' ' + ' '.join((profile or {}).get('busy_slots') or []) + ' '
+    out = [slot for slot, period in SP_TIME_SLOTS if period not in busy]
+    return out or ['21:00 晚自习后']
+
+
+def _intensity_down(level):
+    """强度降一级，最低为低。多因子冲突时只调一次。"""
+    try:
+        i = INTENSITY_ORDER.index(level)
+    except ValueError:
+        i = 0
+    return INTENSITY_ORDER[max(0, i - 1)]
+
+
+def sp_build_actions(profile, summary=None):
+    """按用户档案生成 1-2 条行动骨架。规则与原 JS 版等价。"""
+    p = profile or {}
+    per = int(clamp(to_float(p.get('available_min_per_session'), 30) or 30, 10, 120))
+    days = int(clamp(to_float(p.get('available_days_per_week'), 4) or 4, 1, 7))
+    places = p.get('places') or ['操场']
+    disliked = p.get('disliked_types') or []
+    liked = [t for t in (p.get('preferred_types') or ['快走']) if t not in disliked]
+    main = liked[0] if liked else '快走'
+    alt = liked[1] if len(liked) > 1 else '拉伸'
+    slots = sp_free_slots(p)
+    where_main = places[0] if places else '操场'
+    where_alt = places[1] if len(places) > 1 else where_main
+    intensity = '中' if p.get('goal') in ('减脂', '提升体能') else '低'
+    actions = [
+        {'when': '周一、三、五 ' + slots[0], 'where': where_main,
+         'action_type': main, 'duration_min': per, 'intensity': intensity,
+         'trigger': SP_TRIGGERS.get(slots[0], '固定时间一到就开始'), 'slot': slots[0]},
+        {'when': '周六 ' + slots[-1], 'where': where_alt,
+         'action_type': alt, 'duration_min': max(20, per + 10), 'intensity': intensity,
+         'trigger': SP_TRIGGERS.get(slots[-1], '固定时间一到就开始'), 'slot': slots[-1]},
+    ]
+    return actions[:1] if days <= 2 else actions
+
+
+def sp_set_slot(a, slot):
+    prefix = str(a.get('when') or DEFAULT_WHEN).split(' ')[0]
+    a['slot'] = slot
+    a['when'] = prefix + ' ' + slot
+    a['trigger'] = SP_TRIGGERS.get(slot, '固定时间一到就开始')
+
+
+def _snap(a):
+    return (str(a.get('when') or '') + ' ' + str(a.get('where') or '')
+            + str(a.get('action_type') or '') + str(a.get('duration_min') or 0) + '分钟')
+
+
+def sp_revise_actions(plan, feedbacks, profile, summary=None):
+    """按执行反馈逐条调整。分支优先级与原 JS 版一致。"""
+    p = profile or {}
+    base = [norm_action(a) for a in (((plan or {}).get('items') or []) or sp_build_actions(p))]
+    if not base:
+        base = sp_build_actions(p)
+    change_log = []
+    for fb in (feedbacks or []):
+        idx = int(to_float(fb.get('item_index'), 0) or 0)
+        if idx >= len(base):
+            continue
+        status = fb.get('status')
+        diff = str(fb.get('difficulty') or '').strip()
+        old = dict(base[idx])
+        before = _snap(old)
+        if status == 'done':
+            base[idx]['duration_min'] = min(90, old['duration_min'] + 10)
+            because = '上一轮完成，按小步渐进加 10 分钟（个人化试验值，按反馈调整）'
+        elif status == 'partial':
+            base[idx]['duration_min'] = max(15, rhalf(old['duration_min'] * 0.8))
+            because = ('上一轮只完成了一部分，把量降到能稳定完成的水平；困难是「'
+                       + (diff or '未说明') + '」（个人化试验值，按反馈调整）')
+        elif diff == '没时间':
+            base[idx]['duration_min'] = max(15, rhalf(old['duration_min'] * 0.6))
+            cand = sp_free_slots(p)[0]
+            if cand and cand != old.get('slot'):
+                sp_set_slot(base[idx], cand)
+            because = '反馈「没时间」：' + SP_DIFF['没时间']
+        elif diff == '太累':
+            base[idx]['duration_min'] = max(15, rhalf(old['duration_min'] * 0.7))
+            base[idx]['intensity'] = '低'
+            because = '反馈「太累」：' + SP_DIFF['太累'] + '（个人化试验值，按反馈调整）'
+        elif diff == '场地不方便':
+            base[idx]['where'] = '宿舍楼下的空地'
+            base[idx]['action_type'] = '快走' if '拉伸' in str(old.get('action_type')) else '拉伸'
+            because = '反馈「场地不方便」：' + SP_DIFF['场地不方便']
+        elif diff == '忘记':
+            base[idx]['trigger'] = '把手机闹钟设在同一时间，响了就换鞋出门'
+            because = '反馈「忘记」：' + SP_DIFF['忘记']
+        elif diff == '不想做':
+            liked = [t for t in (p.get('preferred_types') or []) if t != old.get('action_type')]
+            base[idx]['action_type'] = liked[0] if liked else '快走'
+            because = '反馈「不想做」：' + SP_DIFF['不想做']
+        elif diff == '天气不好':
+            base[idx]['where'] = '宿舍或教学楼走廊'
+            because = '反馈「天气不好」：' + SP_DIFF['天气不好']
+        else:
+            base[idx]['duration_min'] = max(15, rhalf(old['duration_min'] * 0.8))
+            because = '上一轮未完成，先降低难度确保能完成一次（个人化试验值，按反馈调整）'
+        change_log.append({'item': '行动 ' + str(idx + 1), 'from': before,
+                           'to': _snap(base[idx]), 'because': because})
+    return {'actions': base, 'change_log': change_log}
+
+
+def sp_decision_context(db, today, week_days=None, start=None, end=None):
+    """一次跨桥返回三项调节因子。缺失不按 0、样本不足不调节、不写因果。"""
+    db = db or {}
+    reasons = []
+    skipped = []
+    intensity_down = False
+    duration_delta = 0
+    form_override = None
+
+    # --- 睡眠：较个人近 7 天基线下降 >=20% 才降强度（相对基线，非自创绝对阈值） ---
+    sleep = db.get('sleep') or {}
+    hist = db.get('sleepHist') or []
+    target = (db.get('settings') or {}).get('bedTarget') or '23:30'
+    days = sorted(sleep.keys())[-8:]
+    baseline_days = [d for d in days if d != today]
+    today_score = None
+    if today in sleep:
+        sr = sleep_score(sleep[today], hist, target)
+        today_score = sr.get('score') if sr else None
+    base_scores = []
+    for d in baseline_days:
+        sr = sleep_score(sleep[d], hist, target)
+        if sr and sr.get('score') is not None:
+            base_scores.append(sr['score'])
+    if today_score is not None and len(base_scores) >= 3:
+        baseline = sum(base_scores) / len(base_scores)
+        if baseline > 0 and today_score <= baseline * 0.8:
+            intensity_down = True
+            reasons.append('今日睡眠评分较近 7 天基线下降约 '
+                           + str(round((1 - today_score / baseline) * 100)) + '%，建议降低强度')
+        else:
+            reasons.append('今日睡眠恢复与近期基线相当，强度维持')
+    else:
+        skipped.append({'factor': 'sleep', 'reason': '睡眠记录不足（需今日 + 近 7 天至少 3 天），不调节'})
+
+    # --- 步数：研究提示 7000-9000 步为收益平台，不写「WHO 推荐」 ---
+    steps = (db.get('steps') or {}).get(today)
+    if steps:
+        logs = steps.get('logs') or []
+        log_sum = sum(to_float(x.get('v'), 0) or 0 for x in logs)
+        total = max(to_float(steps.get('synced'), 0) or 0, log_sum)
+        if total >= 8000:
+            form_override = '拉伸'
+            reasons.append('今日已走 ' + str(round(total)) + ' 步，研究提示 7000-9000 步为收益平台，安排改以拉伸为主')
+        elif total < 3000:
+            duration_delta += 5
+            reasons.append('今日步数 ' + str(round(total)) + ' 步偏少，主行动延长 5 分钟（个人化试验值）')
+        else:
+            reasons.append('今日步数 ' + str(round(total)) + ' 步，维持原安排')
+    else:
+        skipped.append({'factor': 'steps', 'reason': '今日无步数记录，不按 0 计，不调节'})
+
+    # --- 热量：盈余/赤字阈值为个人化试验值，非指南结论 ---
+    goal = kcal_goal(db.get('settings')).get('goal')
+    diet_items = (db.get('diet') or {}).get(today) or []
+    if diet_items and goal:
+        today_kcal = diet_sum(diet_items).get('k', 0)
+        balance = today_kcal - goal
+        if balance > 300:
+            duration_delta += 5
+            reasons.append('今日摄入高于目标约 ' + str(round(balance)) + ' kcal，主行动延长 5 分钟（个人化试验值）')
+        elif balance < -500:
+            intensity_down = True
+            reasons.append('今日摄入低于目标约 ' + str(round(-balance)) + ' kcal，建议降低强度（个人化试验值）')
+        else:
+            reasons.append('今日热量与目标接近，维持原安排')
+    else:
+        skipped.append({'factor': 'kcal', 'reason': '今日无饮食记录或热量目标未算出，不按 0 计，不调节'})
+
+    who_note = ('WHO 建议成人每周至少 ' + str(WEEKLY_GOAL_MIN)
+                + ' 分钟中等强度运动；若当前设定低于该值，可考虑增加每周天数。')
+    return {
+        'intensity_down': intensity_down, 'duration_delta': duration_delta,
+        'form_override': form_override, 'reasons': reasons, 'skipped': skipped,
+        'who_note': who_note,
+        'factors': {'sleep_score': today_score, 'sleep_baseline_n': len(base_scores)},
+    }
+
+
+def sp_apply_context(actions, context, profile=None):
+    """把调节因子作用到骨架上。多因子降强度只降一级，不叠加。"""
+    c = context or {}
+    out = []
+    for i, a in enumerate(actions or []):
+        item = norm_action(a)
+        if c.get('intensity_down'):
+            item['intensity'] = _intensity_down(item['intensity'])
+        delta = int(c.get('duration_delta') or 0)
+        if delta:
+            item['duration_min'] = int(clamp(item['duration_min'] + delta, 10, 120))
+        if (i == 0 and c.get('form_override')
+                and item['action_type'] in ('快走', '跑步')):
+            item['action_type'] = c['form_override']
+        out.append(item)
+    return out
+
+
+def _fmt_min(v):
+    """分钟数显示：整数不带小数点，与 JS 数字字符串化一致。"""
+    f = to_float(v)
+    if f is None:
+        return '0'
+    return str(int(f)) if f == int(f) else str(f)
+
+
+def _disclaimer():
+    return '本安排基于你的记录与启发式规则，非医疗建议。'
+
+
+def sp_explain_skeleton(s):
+    """解释骨架：事实/未知/边界三段，文案沿用原三段式模板。"""
+    s = s or {}
+    c = s.get('coverage') or {}
+    p = s.get('period') or {}
+    pct = str(round((c.get('coverage_ratio') or 0) * 100)) + '%'
+    observed = []
+    unknown = []
+    boundary = []
+    if not c.get('days_with_valid_record'):
+        text = ('### 观察到的现象\n- ' + str(p.get('start')) + ' 至 ' + str(p.get('end'))
+                + '（' + str(p.get('days')) + ' 天）内没有可用于统计的有效运动记录。\n\n'
+                + '### 尚不能确定的原因\n- 无法判断，因为区间内没有任何有效数值可供比较。\n\n'
+                + '### 数据边界\n- 未记录不等于没有运动，也不等于目标未完成。补充记录后再来看变化。')
+        return {'facts': [], 'unknowns': [], 'boundaries': [], 'insufficient': True,
+                'template_text': text}
+    observed.append('- ' + str(p.get('start')) + ' 至 ' + str(p.get('end'))
+                    + '（' + str(p.get('days')) + ' 天）中，有 ' + str(c.get('days_with_valid_record'))
+                    + ' 天存在有效运动记录，覆盖率为 ' + pct + '；其余 ' + str(c.get('missing_days'))
+                    + ' 天没有任何记录。')
+    t = s.get('totals') or {}
+    a = s.get('averages') or {}
+    observed.append('- 共 ' + str(t.get('sessions')) + ' 次有效运动记录，累计 ' + _fmt_min(t.get('minutes'))
+                    + ' 分钟，平均每次 ' + _fmt_min(a.get('minutes_per_session')) + ' 分钟、每个有记录的日子 '
+                    + _fmt_min(a.get('minutes_per_valid_day')) + ' 分钟。')
+    if not s.get('insufficient'):
+        tr = s.get('trend') or {}
+        if tr.get('first_half_avg') is not None and tr.get('second_half_avg') is not None:
+            observed.append('- 前半段日均 ' + _fmt_min(tr.get('first_half_avg')) + ' 分钟，后半段日均 '
+                            + _fmt_min(tr.get('second_half_avg')) + ' 分钟，整体呈' + str(tr.get('direction'))
+                            + '（差值 ' + _fmt_min(tr.get('delta')) + ' 分钟）。')
+        else:
+            observed.append('- 前后两段中有一段没有有效记录，因此不做两段对比。')
+    by_type = s.get('by_type') or {}
+    top = sorted(by_type.keys(), key=lambda k: by_type[k].get('minutes', 0), reverse=True)
+    if top:
+        name = top[0]
+        v = by_type[name]
+        observed.append('- 主要形式是' + str(name) + '：' + str(v.get('count')) + ' 次，共 '
+                        + _fmt_min(v.get('minutes')) + ' 分钟。')
+    for w in (s.get('weeks') or []):
+        if not w.get('has_full_week'):
+            continue
+        if w.get('has_data'):
+            observed.append('- ' + str(w['range'][0]) + ' 起一周累计 ' + _fmt_min(w.get('minutes'))
+                            + ' 分钟，' + ('达到' if w.get('met') else '未达到') + ' '
+                            + _fmt_min(w.get('target')) + ' 分钟的周目标。')
+        else:
+            observed.append('- ' + str(w['range'][0]) + ' 起这一周没有任何有效运动记录：不按 0 分钟计入，也不判为未达标。')
+    if s.get('insufficient'):
+        unknown.append('- 有效记录仅 ' + str(c.get('days_with_valid_record'))
+                       + ' 天，样本太少，不足以判断趋势，也不足以说明任何变化的原因。')
+    else:
+        unknown.append('- 记录里能看到的变化，可能是课程安排、天气、睡眠或社交活动共同作用的结果；现有记录没有包含这些信息，因此无法确认是哪一种。')
+        unknown.append('- 同时发生的变化不能直接写成因果关系，这里只描述现象。')
+    for n in human_notes(s):
+        boundary.append('- ' + n)
+    text = ('### 观察到的现象\n' + '\n'.join(observed) + '\n\n### 尚不能确定的原因\n'
+            + '\n'.join(unknown) + '\n\n### 数据边界\n' + '\n'.join(boundary))
+    return {'facts': observed, 'unknowns': unknown, 'boundaries': boundary,
+            'insufficient': bool(s.get('insufficient')), 'template_text': text}
+
+
+def sp_advise_skeleton(profile, s, context=None):
+    """建议骨架：档案定骨架 -> 三项因子微调 -> 模板文案。"""
+    p = profile or {}
+    c = context or {}
+    s = s or {}
+    actions = sp_apply_context(sp_build_actions(p), c, p)
+    cov = (s.get('coverage') or {})
+    per = int(to_float(p.get('available_min_per_session'), 30) or 30)
+    days = int(to_float(p.get('available_days_per_week'), 4) or 4)
+    lines = ['### 结合你的情况',
+             '- 可投入时间：每次约 ' + str(per) + ' 分钟，每周约 ' + str(days) + ' 天。',
+             '- 场地：' + ('、'.join(p.get('places') or []) or '操场') + '；偏好 '
+             + ('、'.join(p.get('preferred_types') or []) or '快走') + '；不选择 '
+             + ('、'.join(p.get('disliked_types') or []) or '（无）') + '。',
+             '- 近期有效记录覆盖 ' + str(cov.get('days_with_valid_record')) + '/'
+             + str(cov.get('total_days')) + ' 天（' + str(round((cov.get('coverage_ratio') or 0) * 100))
+             + '%），建议按下面的安排起步。', '', '### 这一周的两件事']
+    for i, act in enumerate(actions):
+        lines.append(str(i + 1) + '. **' + str(act['when']) + '**，在' + str(act['where'])
+                     + '做' + str(act['duration_min']) + '分钟' + str(act['action_type'])
+                     + '（强度：' + str(act['intensity']) + '）。触发点：' + str(act['trigger']) + '。')
+    lines += ['', '### 为什么这样安排',
+              '- 避开了你标注的忙碌时段（' + ('、'.join(p.get('busy_slots') or []) or '无')
+              + '），落在校园里容易执行的空档。',
+              '- 每次时长按你能投入的 ' + str(per) + ' 分钟设定，不做需要额外通勤的安排。']
+    reasons = list(c.get('reasons') or [])
+    if reasons:
+        lines.append('- 结合其它记录：' + '；'.join(reasons) + '。')
+    lines.append('- ' + str(c.get('who_note') or ''))
+    lines.append('- ' + _disclaimer())
+    return {'actions': actions, 'basis': dict(p), 'reason': reasons,
+            'constraints': {'skipped': c.get('skipped') or [],
+                            'intensity_down': bool(c.get('intensity_down')),
+                            'duration_delta': c.get('duration_delta') or 0},
+            'template_text': '\n'.join(lines)}
+
+
+def sp_revise_skeleton(plan, feedbacks, profile, context=None):
+    """调整骨架：规则调整 -> 三项因子复核 -> change_log + 模板文案。"""
+    p = profile or {}
+    c = context or {}
+    r = sp_revise_actions(plan, feedbacks, p)
+    actions = sp_apply_context(r['actions'], c, p)
+    lines = ['### 根据你的反馈，这一周改为']
+    for i, act in enumerate(actions):
+        lines.append(str(i + 1) + '. **' + str(act['when']) + '**，在' + str(act['where'])
+                     + '做' + str(act['duration_min']) + '分钟' + str(act['action_type'])
+                     + '（强度：' + str(act['intensity']) + '）。触发点：' + str(act['trigger']) + '。')
+    lines += ['', '### 改了什么，为什么']
+    if r['change_log']:
+        for item in r['change_log']:
+            lines.append('- ' + str(item['item']) + '：由「' + str(item['from']) + '」改为「'
+                         + str(item['to']) + '」。原因：' + str(item['because']))
+    else:
+        lines.append('- 本轮没有需要修改的内容，保持上一版安排。')
+    for note in (c.get('reasons') or []):
+        lines.append('- 结合其它记录：' + note + '。')
+    lines.append('- ' + _disclaimer())
+    return {'actions': actions, 'change_log': r['change_log'], 'basis': dict(p),
+            'reason': list(c.get('reasons') or []),
+            'constraints': {'skipped': c.get('skipped') or []},
+            'template_text': '\n'.join(lines)}
+
+
+# =================================================================
 # 分区三：基础统计（对应 index.html 的纯计算函数）
 # =================================================================
 def clamp(v, a, b):
@@ -601,6 +987,13 @@ _OPS = {
     'validate_backup': validate_backup,
     'migrate_backup': migrate_backup,
     'export_sanitize': export_sanitize,
+    'sp_build_actions': sp_build_actions,
+    'sp_revise_actions': sp_revise_actions,
+    'sp_decision_context': sp_decision_context,
+    'sp_explain_skeleton': sp_explain_skeleton,
+    'sp_advise_skeleton': sp_advise_skeleton,
+    'sp_revise_skeleton': sp_revise_skeleton,
+    'norm_action': norm_action,
     'self_test': None,  # 下方特殊处理
 }
 
@@ -624,7 +1017,7 @@ def py_compute(req_text):
 
 
 def self_test():
-    """启动时自检：6 组固定样例，覆盖三条硬规则的边界。"""
+    """启动时自检：9 组固定样例，覆盖三条硬规则与计划规则引擎。"""
     cases = []
 
     # 1) 正常 7 天
@@ -659,6 +1052,33 @@ def self_test():
     # 6) 空数据
     s6 = sp_summarize_exercise({}, '2026-11-21', '2026-11-27')
     cases.append(('空数据', s6['totals']['minutes'] == 0 and s6['insufficient'] is True))
+
+    # 7) 行动生成：1-2 条、字段齐全、避开忙碌时段
+    prof = {'available_min_per_session': 30, 'available_days_per_week': 4,
+            'places': ['操场', '宿舍楼下'], 'preferred_types': ['快走', '跑步'],
+            'disliked_types': [], 'busy_slots': ['上午'], 'goal': '减脂'}
+    acts = sp_build_actions(prof)
+    ok_fields = all(all(k in a for k in ('when', 'where', 'action_type', 'duration_min',
+                                         'intensity', 'trigger', 'slot')) for a in acts)
+    ok_day = all('07:00' not in a['when'] for a in acts)
+    cases.append(('行动生成', 1 <= len(acts) <= 2 and ok_fields and ok_day
+                  and all(a['intensity'] == '中' for a in acts)))
+
+    # 8) 反馈调整：done +10、没时间缩短且挪时段
+    plan = {'items': [dict(acts[0])]}
+    r_done = sp_revise_actions(plan, [{'item_index': 0, 'status': 'done', 'difficulty': ''}], prof)
+    r_nt = sp_revise_actions(plan, [{'item_index': 0, 'status': 'skipped', 'difficulty': '没时间'}], prof)
+    cases.append(('反馈调整', r_done['actions'][0]['duration_min'] == acts[0]['duration_min'] + 10
+                  and r_nt['actions'][0]['duration_min'] < acts[0]['duration_min']
+                  and len(r_done['change_log']) == 1 and len(r_nt['change_log']) == 1))
+
+    # 9) 数据不足不作因果 + 无数据时不按 0 调节
+    sk = sp_explain_skeleton(s4)
+    ctx = sp_decision_context({}, '2026-11-21', [], '2026-11-21', '2026-11-27')
+    cases.append(('不足不因果', sk['insufficient'] is True
+                  and '不作趋势' in sk['template_text']
+                  and '上升' not in sk['template_text']
+                  and len(ctx['skipped']) == 3 and ctx['intensity_down'] is False))
 
     passed = sum(1 for _, ok in cases if ok)
     return {'passed': passed, 'total': len(cases),
