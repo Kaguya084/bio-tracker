@@ -44,6 +44,7 @@ coverage/
 # ========== 本地离线答辩用 PyScript/Pyodide 引擎（约 13MB，不入库） ==========
 # 仅答辩现场断网时用；通过本地 HTTP 服务器加载
 vendor/pyscript/
+vendor/py-v2/
 !vendor/pyscript/README.md
 
 # Python 缓存

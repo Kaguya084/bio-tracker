@@ -8,7 +8,7 @@
 <script>
 (function(){
   var local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || location.protocol==='file:';
-  var base = local ? './vendor/pyscript/' : 'https://pyscript.net/releases/2026.7.3/';
+  var base = local ? './vendor/py-v2/' : 'https://pyscript.net/releases/2026.7.3/';
   window.PY_ENGINE_LOCAL = local;
   var css = document.createElement('link');
   css.rel='stylesheet'; css.href=base+'core.css'; document.head.appendChild(css);
@@ -1321,14 +1321,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=26"></script>
-<script src="./js/ai/pybridge.js?v=26"></script>
-<script src="./js/core/util.js?v=26"></script>
-<script src="./js/core/bus.js?v=26"></script>
-<script src="./js/core/store.js?v=26"></script>
-<script src="./js/core/auth.js?v=26"></script>
-<script src="./js/core/sync.js?v=26"></script>
-<script src="./js/schedule/bridge.js?v=26"></script>
+<script src="./js/ai/pyverify.js?v=28"></script>
+<script src="./js/ai/pybridge.js?v=28"></script>
+<script src="./js/core/util.js?v=28"></script>
+<script src="./js/core/bus.js?v=28"></script>
+<script src="./js/core/store.js?v=28"></script>
+<script src="./js/core/auth.js?v=28"></script>
+<script src="./js/core/sync.js?v=28"></script>
+<script src="./js/schedule/bridge.js?v=28"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
