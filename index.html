@@ -598,9 +598,11 @@
         <div class="hint" style="margin:0 0 8px;">用 iOS 快捷指令读健康 App 数据（步数/睡眠/运动），运行后粘贴到这里；或让快捷指令直接打开带参数的链接自动导入。体重/身高请到设置页手动填写（健康 App 读取不稳定）。</div>
         <textarea id="healthImportText" rows="3" placeholder='{"steps":8123,"sleep":{"min":450},"ex":[{"t":"跑步","min":30,"kcal":280}]}' style="width:100%;font-family:monospace;font-size:12px;"></textarea>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          <a class="btn a" href="https://www.icloud.com/shortcuts/e672131c376c4e07a40ec5683448a3ef" target="_blank" rel="noopener" style="font-size:12.5px;padding:6px;text-decoration:none;display:inline-block;">📲 获取快捷指令</a>
           <button class="btn ghost" style="font-size:12.5px;padding:6px;" onclick="uiImportHealth()">✅ 解析并导入</button>
           <button class="btn ghost" style="font-size:12.5px;padding:6px;" onclick="uiPasteHealth()">📋 从剪贴板粘贴</button>
         </div>
+        <div class="hint" style="margin-top:8px;">📲 在 iPhone 上点「获取快捷指令」会跳转到「快捷指令」App 添加；添加后运行它，即可自动导入或复制结果粘贴到上方。</div>
         <div class="hint" id="healthImportMsg" style="margin-top:8px;"></div>
       </div>
       <p class="hint">📱 <b>手动输入</b>：在微信中查看今日步数，输入到上面点「一键同步」即可；
