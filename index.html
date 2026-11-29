@@ -1293,14 +1293,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=20"></script>
-<script src="./js/core/util.js?v=20"></script>
-<script src="./js/core/bus.js?v=20"></script>
-<script src="./js/core/store.js?v=20"></script>
-<script src="./js/core/auth.js?v=20"></script>
-<script src="./js/core/sync.js?v=20"></script>
-<script src="./js/ai/guard.js?v=20"></script>
-<script src="./js/schedule/bridge.js?v=20"></script>
+<script src="./js/ai/pyverify.js?v=21"></script>
+<script src="./js/core/util.js?v=21"></script>
+<script src="./js/core/bus.js?v=21"></script>
+<script src="./js/core/store.js?v=21"></script>
+<script src="./js/core/auth.js?v=21"></script>
+<script src="./js/core/sync.js?v=21"></script>
+<script src="./js/ai/guard.js?v=21"></script>
+<script src="./js/schedule/bridge.js?v=21"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -1599,16 +1599,8 @@ function applyHealthData(data){
       DB.sleep[d]={min:data.sleep.min,awake:data.sleep.awake||0,bed:data.sleep.bed||''};
       applied.push('睡眠 '+data.sleep.min+' 分钟');
     }
-    // 记录就寝时间到本地历史（规律分用算术平均）
-    const bedT=data.sleep.stages?sleepSummary(data.sleep.stages).bed:data.sleep.bed;
-    if(bedT&&/^\d{1,2}:\d{2}$/.test(bedT)){
-      try{
-        const hist=JSON.parse(localStorage.getItem('bio_bedtime_hist')||'[]');
-        hist.push(bedT);
-        localStorage.setItem('bio_bedtime_hist',JSON.stringify(hist.slice(-30)));
-        DB.sleepHist=hist.slice(-30);
-      }catch(e){}
-    }
+    // 从 DB.sleep 重建就寝历史（按日期去重，避免重复导入污染规律分）
+    rebuildBedHist();
   }
   if(data.ex&&data.ex.length){
     // 覆盖：快捷指令传的是"今天全部"快照，先清掉当天旧的导入记录，保留手动记录
@@ -2374,6 +2366,14 @@ function bedHist(){
   if(Array.isArray(DB.sleepHist)&&DB.sleepHist.length)return DB.sleepHist;
   try{return JSON.parse(localStorage.getItem('bio_bedtime_hist')||'[]');}catch(e){return [];}
 }
+/* 从 DB.sleep 重建就寝历史：每天一条，按日期排序，避免重复导入同一天污染平均 */
+function rebuildBedHist(){
+  const rows=Object.keys(DB.sleep).sort()
+    .map(d=>{const r=DB.sleep[d];const b=r&&(r.stages?sleepSummary(r.stages).bed:r.bed);return b&&/^\d{1,2}:\d{2}$/.test(b)?b:null;})
+    .filter(Boolean);
+  DB.sleepHist=rows.slice(-30);
+  try{localStorage.setItem('bio_bedtime_hist',JSON.stringify(DB.sleepHist));}catch(e){}
+}
 /* 就寝目标时间（HH:MM），规律分参考基准之一；默认 23:30 */
 function bedTarget(){
   const v=(DB.settings&&DB.settings.bedTarget)||'23:30';
@@ -2414,9 +2414,7 @@ function addSleep(){
   const lat=+document.getElementById('latency').value||0;
   const awake=(+document.getElementById('awake').value||0)+(lat>30?1:0);
   DB.sleep[d]={min:Math.max(0,mins-lat),awake,bed};   // 基础模式结构
-  const hist=bedHist();hist.push(bed);
-  try{localStorage.setItem('bio_bedtime_hist',JSON.stringify(hist.slice(-30)));}catch(e){}
-  DB.sleepHist=hist.slice(-30);
+  rebuildBedHist();
   save();renderAll();
 }
 function renderSleep(){
@@ -3351,10 +3349,13 @@ function drawSleepChart(){
     c.fillStyle='rgba(95,141,110,.14)';c.fillRect(pad.l,a,W-pad.l-pad.r,b-a);}
   const bw=(W-pad.l-pad.r)/7*0.36;
   // 只画有数据的柱子
+  const baseY=pad.t+(h-pad.t-pad.b);
   have.forEach(i=>{
-    const v=cs[i].h,bh=Math.max(0,(h-pad.t-pad.b)*(1-(v-mn)/(mx-mn)));
+    const v=cs[i].h;
+    const top=Y(v);                       // 用统一 Y 映射，柱顶 = 数值位置
+    const bh=Math.max(1,baseY-top);       // 柱高 = 基线 - 柱顶（值越大柱越高）
     c.fillStyle='rgba(141,122,160,.55)';
-    c.fillRect(X(i)-bw,pad.t+(h-pad.t-pad.b)-bh,bw,bh);
+    c.fillRect(X(i)-bw,top,bw,bh);
   });
   // 评分折线：只连有数据的点
   const pts=have.map(i=>({x:X(i),y:Y(cs[i].score/100*(mx-mn)+mn)}));
@@ -3965,10 +3966,11 @@ loadSettings();
 loadProfile();
 renderAll();
 consumeHealthUrlParam();  // iOS 快捷指令 URL 参数自动导入（导入后清参数）
+rebuildBedHist();         // 就寝历史从 DB.sleep 重建，去重 + 修复旧格式
 /* 恢复 CloudBase 会话：有登录则自动拉取云端数据一次 */
 if(typeof Auth!=='undefined'){
   Auth.restore().then(u=>{
-    if(u){Sync.pull().then(()=>{loadSettings();renderAll();}).catch(()=>{});}
+    if(u){Sync.pull().then(()=>{rebuildBedHist();loadSettings();renderAll();}).catch(()=>{});}
     renderSyncStatus();
   }).catch(()=>renderSyncStatus());
 }else renderSyncStatus();
@@ -4546,6 +4548,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=20"></script>
+<script src="./js/ai/pybridge.js?v=21"></script>
 </body>
 </html>
