@@ -878,8 +878,10 @@ def insight_metrics(db, today, week_days=None):
     diet = db.get('diet') or {}
     ex = db.get('ex') or {}
 
-    # --- 睡眠：近 7 天均值 + 晚睡/疲惫天数（v2：数值比较，不用字符串字典序） ---
-    skeys = sorted(sleep.keys())[-7:]
+    # --- 睡眠：基准窗口内均值 + 晚睡/疲惫天数（v2：数值比较，不用字符串字典序） ---
+    # week_days 由 JS 传入（基准日前后的 7 天）；缺失日不参与，不按 0 计
+    win = week_days or sorted(sleep.keys())[-7:]
+    skeys = [k for k in win if k in sleep]
     bed_hist = db.get('sleepHist') or []
     bed_target = (db.get('settings') or {}).get('bedTarget') or '23:30'
     scored = [(k, sleep_score(sleep[k], bed_hist, bed_target)) for k in skeys]
@@ -893,10 +895,10 @@ def insight_metrics(db, today, week_days=None):
     late = sum(1 for _, s in scored if _late(s))
     tired = sum(1 for s in scores if s['score'] <= 40)
 
-    # --- 饮水：今日 + 近 7 天日均 ---
+    # --- 饮水：基准日 + 基准窗口日均（缺失日不参与，不按 0 计） ---
     wt_day = sum(to_float(x.get('ml'), 0) or 0
                  for x in ((water.get(today) or {}).get('logs') or []))
-    wdays = sorted(water.keys())[-7:]
+    wdays = [k for k in win if k in water]
     wavg = (math.floor(sum(
         sum(to_float(x.get('ml'), 0) or 0 for x in ((water[k] or {}).get('logs') or []))
         for k in wdays) / len(wdays) + 0.5)) if wdays else 0

@@ -1160,7 +1160,11 @@
   <!-- ============ 总览（原样保留） ============ -->
   <div class="page" id="p-overview">
     <div class="card">
-      <h2>📊 今日概览</h2>
+      <h2>📊 数据概览 <span class="tag" id="baseDayTag">今天</span></h2>
+      <div class="form-row" style="margin-bottom:10px;">
+        <div class="field"><label>基准日期（看这天及前后几天）</label><input type="date" id="baseDayInput" onchange="setBaseDay(this.value)"></div>
+        <button class="btn ghost" style="flex-shrink:0;align-self:end;" onclick="resetBaseDay()">回到今天</button>
+      </div>
       <div class="stat-grid">
         <div class="stat w"><div class="v" id="sWater">0</div><div class="k">饮水 ml</div></div>
         <div class="stat k"><div class="v" id="sKcal">0</div><div class="k">摄入 kcal</div></div>
@@ -1190,7 +1194,7 @@
       <h2>🎯 本周小行动 <span class="tag">行动反馈</span></h2>
       <div id="actionBox"></div>
       <button class="btn ghost full" style="margin-top:6px;" onclick="genAction()">🔄 换一个行动建议</button>
-      <p class="hint">行动建议根据你最近 7 天的记录自动生成，完成后点击打卡，坚持一周就能看到变化。</p>
+      <p class="hint">行动建议根据基准日前后 7 天的记录自动生成，完成后点击打卡，坚持一周就能看到变化。打卡按星期几记录，与具体日期无关。</p>
     </div>
   </div>
 
@@ -3129,7 +3133,7 @@ function drawExChart(){
 }
 function drawChart2(){
   const cv=document.getElementById('chart2');if(!cv)return;
-  const {c,W,h}=prep(cv,210),pad={l:30,r:16,t:18,b:28},days=last7();
+  const {c,W,h}=prep(cv,210),pad={l:30,r:16,t:18,b:28},days=baseWindow();
   const gW=+DB.settings.goal||2000,gK=pyKcalGoal(DB.settings).goal,gM=+DB.settings.goalMin||30;
   const series=[
     {name:'饮水',col:'#5f8fa8',v:days.map(d=>{const x=DB.water[d];return x?Math.min(1.3,x.logs.reduce((a,b)=>a+b.ml,0)/gW):0;})},
@@ -3155,9 +3159,10 @@ function drawChart2(){
 /* ---------- 解读 / 小行动 ---------- */
 function buildInsight(){
   const out=[];
-  const days=last7();
+  const days=baseWindow(),B=BASE_DAY;
+  const dayLabel=(B===TODAY)?'今天':B.slice(5);
   // 计算全部由 Python 承担（首屏已确保 PY_READY）
-  const PY=pyCall('insight_metrics',{db:DB,today:TODAY,week_days:days});
+  const PY=pyCall('insight_metrics',{db:DB,today:B,week_days:days});
   const D=PY.ok?PY.data:null;
   if(!D)return;
   const ks=Object.keys(DB.sleep).sort().slice(-7);
@@ -3170,21 +3175,21 @@ function buildInsight(){
   const wgoal=D.water.goal, wt=D.water.today, wavg=D.water.avg7;
 
   if(ks.length){
-    out.push({t:'近 7 天平均睡眠 <b>'+Number(avgH2).toFixed(1)+' 小时</b>，评分 <b>'+avgS2+'</b> 分。',c:avgH2<7?'b':'g'});
+    out.push({t:'这 7 天平均睡眠 <b>'+Number(avgH2).toFixed(1)+' 小时</b>，评分 <b>'+avgS2+'</b> 分。',c:avgH2<7?'b':'g'});
     if(late2>=3)out.push({t:'有 <b>'+late2+' 天在 23:45 后才睡</b>，入睡偏晚是最值得先改的一件事。',c:'b'});
-    if(tired2>=3)out.push({t:'这周有 '+tired2+' 天醒来感觉累，<b>晚睡 → 睡不够 → 白天没精神</b>的链条比较明显。',c:'b'});
+    if(tired2>=3)out.push({t:'这 7 天有 '+tired2+' 天醒来感觉累，<b>晚睡 → 睡不够 → 白天没精神</b>的链条比较明显。',c:'b'});
   }
-  if(wm>0)out.push({t:'本周运动 <b>'+wm+' 分钟</b>，消耗 <b>'+wk+' kcal</b>（约 '+(wk/7700).toFixed(2)+' kg 脂肪）。'+(wm>=150?'已达到每周 150 分钟建议量 👏':'距离每周 150 分钟还差 '+(150-wm)+' 分钟。'),c:'g'});
-  else out.push({t:'本周还没有运动记录，建议每天先动 <b>'+gm+' 分钟</b>，从快走开始最容易坚持。',c:'g'});
+  if(wm>0)out.push({t:'这 7 天运动 <b>'+wm+' 分钟</b>，消耗 <b>'+wk+' kcal</b>（约 '+(wk/7700).toFixed(2)+' kg 脂肪）。'+(wm>=150?'已达到每周 150 分钟建议量 👏':'距离每周 150 分钟还差 '+(150-wm)+' 分钟。'),c:'g'});
+  else out.push({t:'这 7 天还没有运动记录，建议每天先动 <b>'+gm+' 分钟</b>，从快走开始最容易坚持。',c:'g'});
 
-  if(items===0)out.push({t:'今天还没记录饮食，推荐摄入约 <b>'+G.goal+' kcal</b>，去「饮食」页记一笔或套用今日推荐食谱。',c:'a'});
-  else if(ds.k>G.goal*1.15)out.push({t:'今天吃了 <b>'+ds.k+' kcal</b>，比推荐（'+G.goal+' kcal）多 '+(ds.k-G.goal)+' kcal，晚餐可以清淡些。',c:'a'});
-  else if(ds.k<G.goal*0.6)out.push({t:'今天只吃了 <b>'+ds.k+' kcal</b>，明显低于推荐（'+G.goal+' kcal），长期吃太少会让代谢变慢。',c:'a'});
-  else out.push({t:'今天吃了 <b>'+ds.k+' kcal</b>（推荐 '+G.goal+' kcal），蛋白质 '+Math.round(ds.p)+'g。'+(ds.p<G.goal*0.15/4?'蛋白质偏低，加个鸡蛋或一杯豆浆就好。':'蛋白质摄入还不错。'),c:'a'});
+  if(items===0)out.push({t:dayLabel+'还没记录饮食，推荐摄入约 <b>'+G.goal+' kcal</b>，去「饮食」页记一笔或套用推荐食谱。',c:'a'});
+  else if(ds.k>G.goal*1.15)out.push({t:dayLabel+'吃了 <b>'+ds.k+' kcal</b>，比推荐（'+G.goal+' kcal）多 '+(ds.k-G.goal)+' kcal，晚餐可以清淡些。',c:'a'});
+  else if(ds.k<G.goal*0.6)out.push({t:dayLabel+'只吃了 <b>'+ds.k+' kcal</b>，明显低于推荐（'+G.goal+' kcal），长期吃太少会让代谢变慢。',c:'a'});
+  else out.push({t:dayLabel+'吃了 <b>'+ds.k+' kcal</b>（推荐 '+G.goal+' kcal），蛋白质 '+Math.round(ds.p)+'g。'+(ds.p<G.goal*0.15/4?'蛋白质偏低，加个鸡蛋或一杯豆浆就好。':'蛋白质摄入还不错。'),c:'a'});
 
-  if(wt<wgoal*0.5)out.push({t:'饮水偏少：今天只喝了 <b>'+wt+' ml</b>（目标 '+wgoal+' ml），近 7 天日均 '+wavg+' ml。缺水也会让人白天犯困。',c:'b'});
-  else if(wt>=wgoal)out.push({t:'饮水已达标 🎉 今天 <b>'+wt+' ml</b>，近 7 天日均 '+wavg+' ml。',c:'b'});
-  else out.push({t:'饮水进度正常：今天 <b>'+wt+' ml</b>，距目标还差 '+(wgoal-wt)+' ml。',c:'b'});
+  if(wt<wgoal*0.5)out.push({t:'饮水偏少：'+dayLabel+'只喝了 <b>'+wt+' ml</b>（目标 '+wgoal+' ml），这 7 天日均 '+wavg+' ml。缺水也会让人白天犯困。',c:'b'});
+  else if(wt>=wgoal)out.push({t:'饮水已达标 🎉 '+dayLabel+' <b>'+wt+' ml</b>，这 7 天日均 '+wavg+' ml。',c:'b'});
+  else out.push({t:'饮水进度正常：'+dayLabel+' <b>'+wt+' ml</b>，距目标还差 '+(wgoal-wt)+' ml。',c:'b'});
 
   document.getElementById('insightBox2').innerHTML=out.map(x=>'<div class="tip '+(x.c||'')+'">'+x.t+'</div>').join('');
 }
@@ -3200,10 +3205,11 @@ const POOL=[
   {t:'午餐先吃菜和肉',d:'调整进食顺序：蔬菜 → 蛋白质 → 主食，餐后血糖更平稳，下午不容易犯困。'}
 ];
 function genAction(){
-  const ks=Object.keys(DB.sleep).sort().slice(-7);
-  const late=Object.values(pySleepCalcBatch(DB.sleep,bedHist(),bedTarget())).filter(c=>c.late).length;
-  const wlow=pyWaterTotal((DB.water[TODAY]||{}).logs)<(+DB.settings.goal||2000)*0.6;
-  const exlow=last7().reduce((a,d)=>a+pyExStat(DB.ex[d]||[]).min,0)<150;
+  const win=baseWindow(),B=BASE_DAY;
+  const ks=win.filter(d=>DB.sleep[d]);
+  const late=win.filter(d=>DB.sleep[d]&&(pySleepCalc(DB.sleep[d],bedHist(),bedTarget())||{}).late).length;
+  const wlow=pyWaterTotal((DB.water[B]||{}).logs)<(+DB.settings.goal||2000)*0.6;
+  const exlow=win.reduce((a,d)=>a+pyExStat(DB.ex[d]||[]).min,0)<150;
   const pool=POOL.map(x=>{
     let s=Math.random();
     if(/睡|手机|拉伸/.test(x.t))s+=late*0.6;
@@ -3453,16 +3459,41 @@ function renderStats(){
   set('cntB',n>0.1?n.toFixed(1):'0.1');
 }
 
+/* ---------- 总览：基准日（只看展示，不影响各页录入的真实今天） ---------- */
+let BASE_DAY = TODAY;                       // 总览锚点，默认今天
+function baseWindow(){
+  // 以基准日为中心：前 3 天 + 后 3 天，共 7 天
+  const out=[],base=new Date(BASE_DAY+'T00:00:00');
+  if(isNaN(base.getTime()))return last7();
+  for(let i=-3;i<=3;i++){const d=new Date(base);d.setDate(d.getDate()+i);out.push(fmt(d));}
+  return out;
+}
+function setBaseDay(v){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(v||''))return;
+  BASE_DAY=v;renderOverview();buildInsight();genAction();
+  const tag=document.getElementById('baseDayTag');
+  if(tag)tag.textContent=(v===TODAY)?'今天':v.slice(5);
+}
+function resetBaseDay(){
+  const el=document.getElementById('baseDayInput');if(el)el.value=TODAY;
+  setBaseDay(TODAY);
+}
+
 /* ---------- 总览 ---------- */
 function renderOverview(){
-  const r=DB.sleep[TODAY],ds=pyDietSum(DB.diet[TODAY]||[]),es=pyExStat(DB.ex[TODAY]||[]),sc=r?pySleepCalc(r,bedHist(),bedTarget()):null;
+  const B=BASE_DAY;
+  const r=DB.sleep[B],ds=pyDietSum(DB.diet[B]||[]),es=pyExStat(DB.ex[B]||[]),sc=r?pySleepCalc(r,bedHist(),bedTarget()):null;
   const set=(id,v)=>{const el=document.getElementById(id); if(el) el.textContent=v;};
-  set('sWater',pyWaterTotal((DB.water[TODAY]||{}).logs));
+  set('sWater',pyWaterTotal((DB.water[B]||{}).logs));
   set('sKcal',ds.k);
   set('sSleep',r?sc.h:'--');
   set('sScore2',r?sc.score:'--');
   set('sEx',es.min);
   set('sBurn',es.kcal);
+  const tag=document.getElementById('baseDayTag');
+  if(tag)tag.textContent=(B===TODAY)?'今天':B.slice(5);
+  const bi=document.getElementById('baseDayInput');
+  if(bi&&bi.value!==B)bi.value=B;
   drawChart2();
 }
 
@@ -4598,8 +4629,10 @@ def insight_metrics(db, today, week_days=None):
     diet = db.get('diet') or {}
     ex = db.get('ex') or {}
 
-    # --- 睡眠：近 7 天均值 + 晚睡/疲惫天数（v2：数值比较，不用字符串字典序） ---
-    skeys = sorted(sleep.keys())[-7:]
+    # --- 睡眠：基准窗口内均值 + 晚睡/疲惫天数（v2：数值比较，不用字符串字典序） ---
+    # week_days 由 JS 传入（基准日前后的 7 天）；缺失日不参与，不按 0 计
+    win = week_days or sorted(sleep.keys())[-7:]
+    skeys = [k for k in win if k in sleep]
     bed_hist = db.get('sleepHist') or []
     bed_target = (db.get('settings') or {}).get('bedTarget') or '23:30'
     scored = [(k, sleep_score(sleep[k], bed_hist, bed_target)) for k in skeys]
@@ -4613,10 +4646,10 @@ def insight_metrics(db, today, week_days=None):
     late = sum(1 for _, s in scored if _late(s))
     tired = sum(1 for s in scores if s['score'] <= 40)
 
-    # --- 饮水：今日 + 近 7 天日均 ---
+    # --- 饮水：基准日 + 基准窗口日均（缺失日不参与，不按 0 计） ---
     wt_day = sum(to_float(x.get('ml'), 0) or 0
                  for x in ((water.get(today) or {}).get('logs') or []))
-    wdays = sorted(water.keys())[-7:]
+    wdays = [k for k in win if k in water]
     wavg = (math.floor(sum(
         sum(to_float(x.get('ml'), 0) or 0 for x in ((water[k] or {}).get('logs') or []))
         for k in wdays) / len(wdays) + 0.5)) if wdays else 0
