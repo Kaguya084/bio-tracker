@@ -586,12 +586,11 @@
         </div>
       </div>
       <div class="sync-row">
-        <input type="number" id="stepSyncInput" min="0" max="100000" placeholder="粘贴健康 App 里的今日步数…">
+        <input type="number" id="stepSyncInput" min="0" max="100000" placeholder="输入今日步数…">
         <button class="btn" onclick="syncSteps()">📱 一键同步</button>
       </div>
       <div class="quick">
         <button class="qbtn custom" onclick="toggleHealthPanel()">📥 健康 App 一键导入</button>
-        <button class="qbtn custom" id="liveStepBtn" onclick="toggleLiveStep()">▶ 实时计步</button>
         <button class="qbtn" onclick="addSteps(1000)">+1000 步</button>
         <button class="qbtn undo" onclick="undoSteps()">↩ 撤销</button>
       </div>
@@ -604,10 +603,9 @@
         </div>
         <div class="hint" id="healthImportMsg" style="margin-top:8px;"></div>
       </div>
-      <p class="hint">📱 <b>同步手机健康中心</b>：在健康 App 里复制今日步数，粘贴到上面点「一键同步」即可，1 秒完成；
-        📥 <b>一键导入</b>：用 iOS 快捷指令读健康数据后导入（搭建步骤见工作区《健康数据导入指南_开发者版.md》）；
-        ▶ <b>实时计步</b>：手机上打开本页并随身携带，会自动累计你走的每一步（需允许"动作"权限）。
-        受浏览器系统权限限制，网页无法直接读取健康中心的历史数据，以上是三种最快的免手动方案。</p>
+      <p class="hint">📱 <b>手动输入</b>：在微信中查看今日步数，输入到上面点「一键同步」即可；
+        📥 <b>一键导入</b>：用 iOS 快捷指令读健康数据后导入。
+        受浏览器系统权限限制，网页无法直接读取健康中心的历史数据，请利用快捷指令进行操作。</p>
     </div>
   </div>
 
@@ -1512,7 +1510,6 @@ function renderSteps(){
   else hint=`已完成 ${pct}%，还差 ${(goal-total).toLocaleString()} 步`;
   if((+day.synced||0)>logSum)hint+=' · 来源：健康中心同步';
   else if(logSum>0)hint+=' · 来源：本页记录';
-  if(liveOn&&liveCount>0)hint=`⌚ 实时计步中… 已检测 ${liveCount} 步 ｜ ${hint}`;
   document.getElementById('stepHint').textContent=hint;
 }
 /* ---------- 健康 App 数据导入（iOS 快捷指令桥接：URL 参数 / 剪贴板） ---------- */
@@ -1721,51 +1718,6 @@ function setStepGoal(){
   if(!Number.isFinite(n)||n<500){alert('请输入不小于 500 的数字');return;}
   stepDay().goal=n;save();renderSteps();
 }
-/* --- 实时计步：设备动作传感器自动识别步伐 --- */
-let liveOn=false, liveCount=0, liveHandler=null, lastPeak=0, magAvg=9.8;
-function toggleLiveStep(){
-  const btn=document.getElementById('liveStepBtn');
-  if(liveOn){stopLiveCount(btn);return;}
-  liveOn=true;startLiveCount(btn);
-}
-function startLiveCount(btn){
-  const D=window.DeviceMotionEvent;
-  if(!D){alert('当前设备或浏览器不支持动作传感器，无法实时计步');liveOn=false;return;}
-  const begin=()=>{
-    liveCount=0;lastPeak=0;magAvg=9.8;
-    liveHandler=e=>{
-      const a=e.accelerationIncludingGravity||e.acceleration;if(!a)return;
-      const m=Math.sqrt((a.x||0)*(a.x||0)+(a.y||0)*(a.y||0)+(a.z||0)*(a.z||0));
-      magAvg=magAvg*0.92+m*0.08;
-      const now=Date.now();
-      if(Math.abs(m-magAvg)>1.6&&now-lastPeak>280){
-        lastPeak=now;liveCount++;
-        if(liveCount%10===0){stepDay().logs.push({v:10,t:'实时'});save();}
-        renderSteps();
-      }
-    };
-    window.addEventListener('devicemotion',liveHandler);
-    btn.innerHTML='⏸ 停止计步';
-    renderSteps();
-  };
-  if(typeof D.requestPermission==='function'){
-    D.requestPermission().then(s=>{
-      if(s==='granted')begin();
-      else{alert('未获得"动作与方向"权限，无法实时计步');liveOn=false;}
-    }).catch(()=>{alert('未获得"动作与方向"权限，无法实时计步');liveOn=false;});
-  }else begin();
-}
-function stopLiveCount(btn){
-  if(liveHandler)window.removeEventListener('devicemotion',liveHandler);
-  const rest=liveCount%10;
-  if(rest>0){stepDay().logs.push({v:rest,t:'实时'});save();}
-  liveOn=false;liveHandler=null;
-  btn.innerHTML='▶ 实时计步';
-  const n=liveCount;liveCount=0;
-  renderSteps();
-  if(n>0)alert('本次实时计步 '+n+' 步，已计入今日步数 ✅');
-}
-
 /* --- 记录系统：心情 / 重要事情 / 评估 --- */
 const MOOD_META={5:['😄','开心'],4:['🙂','不错'],3:['😐','一般'],2:['😔','低落'],1:['😣','糟糕']};
 /* jesc 已移至 js/core/util.js */
@@ -1956,7 +1908,7 @@ function renderWater(){
   document.getElementById('ringFg').setAttribute('stroke-dashoffset',C*(1-pct/100));
   document.getElementById('goalTag').textContent='目标 '+goal+' ml';
   document.getElementById('sugTxt').textContent=Math.round((+DB.settings.weight||60)*35);
-  const btns=document.querySelectorAll('.qbtn');
+  const btns=document.querySelectorAll('#p-water .qbtn');
   [[1,'cup1'],[2,'cup2']].forEach(([idx,key])=>{
     const ml=+DB.settings[key]||200;
     btns[idx].innerHTML='<span class="em">'+(key==='cup1'?'☕':'🍵')+'</span>'+ml+' ml';
