@@ -3671,8 +3671,10 @@ function importData(inp){
     if(!DB.diet[TODAY])DB.diet[TODAY]=[];if(!DB.ex[TODAY])DB.ex[TODAY]=[];
     if(!DB.steps[TODAY])DB.steps[TODAY]={goal:8000,logs:[],synced:0};
     if(!DB.journal[TODAY])DB.journal[TODAY]={mood:0,note:'',events:[],review:null};
+    // 睡眠 v2：只保留 stages / min 新格式，旧格式丢弃
     Object.keys(DB.sleep).forEach(d=>{const r=DB.sleep[d];
-      if(Array.isArray(r))DB.sleep[d]={bed:r[0],wake:r[1],lat:15,awake:0,q:Math.min(5,(+r[3]||1)+2),note:r[4]||''};});
+      const ok=r&&!Array.isArray(r)&&((Array.isArray(r.stages)&&r.stages.length)||r.min!==undefined);
+      if(!ok)delete DB.sleep[d];});
     save();loadSettings();renderAll();alert('导入成功');}catch(x){alert('文件格式不正确');}};
   rd.readAsText(f);inp.value='';
 }
@@ -4404,11 +4406,11 @@ def migrate_backup(obj):
     """旧版迁移：睡眠数组 -> 对象；移除密钥字段；补齐缺失桶。"""
     out = dict(obj or {})
     sleep = out.get('sleep') or {}
+    # 睡眠 v2：只保留 stages / min 新格式，旧数组/bed-wake 对象丢弃
     for d, r in list(sleep.items()):
-        if isinstance(r, list) and len(r) >= 2:
-            sleep[d] = {'bed': r[0], 'wake': r[1], 'lat': 15, 'awake': 0,
-                        'q': min(5, (to_float(r[3], 1) or 1) + 2),
-                        'note': r[4] if len(r) > 4 else ''}
+        ok = isinstance(r, dict) and ((isinstance(r.get('stages'), list) and len(r['stages'])) or r.get('min') is not None)
+        if not ok:
+            sleep.pop(d, None)
     out['sleep'] = sleep
     settings = dict(out.get('settings') or {})
     settings.pop('apiKey', None)   # 密钥永不进备份

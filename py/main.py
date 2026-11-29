@@ -442,11 +442,11 @@ def migrate_backup(obj):
     """旧版迁移：睡眠数组 -> 对象；移除密钥字段；补齐缺失桶。"""
     out = dict(obj or {})
     sleep = out.get('sleep') or {}
+    # 睡眠 v2：只保留 stages / min 新格式，旧数组/bed-wake 对象丢弃
     for d, r in list(sleep.items()):
-        if isinstance(r, list) and len(r) >= 2:
-            sleep[d] = {'bed': r[0], 'wake': r[1], 'lat': 15, 'awake': 0,
-                        'q': min(5, (to_float(r[3], 1) or 1) + 2),
-                        'note': r[4] if len(r) > 4 else ''}
+        ok = isinstance(r, dict) and ((isinstance(r.get('stages'), list) and len(r['stages'])) or r.get('min') is not None)
+        if not ok:
+            sleep.pop(d, None)
     out['sleep'] = sleep
     settings = dict(out.get('settings') or {})
     settings.pop('apiKey', None)   # 密钥永不进备份

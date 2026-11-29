@@ -28,10 +28,11 @@ DB.sportPlans = DB.sportPlans || []; DB.sportFeedbacks = DB.sportFeedbacks || []
 DB.steps = DB.steps || {}; DB.journal = DB.journal || {};
 DB.sleepHist = DB.sleepHist || [];  // 就寝时间历史（睡眠规律分用算术平均）
 
-/* 旧版睡眠数组 → 新版对象 */
+/* 睡眠 v2：保留 stages（增强）或 min（基础）新格式；旧数组/bed-wake 对象丢弃 */
 Object.keys(DB.sleep).forEach(d => {
   const r = DB.sleep[d];
-  if (Array.isArray(r)) DB.sleep[d] = { bed: r[0], wake: r[1], lat: 15, awake: 0, q: Math.min(5, (+r[3] || 1) + 2), note: r[4] || '' };
+  const ok = r && !Array.isArray(r) && ((Array.isArray(r.stages) && r.stages.length) || r.min !== undefined);
+  if (!ok) delete DB.sleep[d];
 });
 
 /* 唯一持久化出口：写盘后发布变更事件，供渲染层订阅。
