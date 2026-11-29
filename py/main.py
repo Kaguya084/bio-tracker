@@ -287,6 +287,110 @@ def sleep_grade(s):
     return '非常低' if s <= 40 else '低' if s <= 60 else '一般' if s <= 80 else '高' if s <= 95 else '非常高'
 
 
+def local_date(ts):
+    """毫秒时间戳 → 本地 YYYY-MM-DD（JS 侧 localDate 的 Python 版）。"""
+    d = datetime.fromtimestamp(ts / 1000)
+    return d.strftime('%Y-%m-%d')
+
+
+def split_sessions(stages, gap_min=120):
+    """按相邻段间隔切分睡眠 session；规则与 JS splitSessions 一致。"""
+    out, cur = [], []
+    for s in stages or []:
+        try:
+            a = datetime.fromisoformat(s['start'])
+        except Exception:
+            a = None
+        if cur:
+            try:
+                prev_end = datetime.fromisoformat(cur[-1]['end'])
+                if a and (a - prev_end).total_seconds() / 60 > gap_min:
+                    out.append(cur)
+                    cur = []
+            except Exception:
+                pass
+        cur.append(s)
+    if cur:
+        out.append(cur)
+    res = []
+    for ss in out:
+        starts, ends = [], []
+        minutes = 0.0
+        for s in ss:
+            minutes += _stage_min(s)
+            try:
+                starts.append(datetime.fromisoformat(s['start']))
+                ends.append(datetime.fromisoformat(s['end']))
+            except Exception:
+                pass
+        start = min(starts) if starts else None
+        end = max(ends) if ends else None
+        has_stage = any(str(s.get('type', '')).lower() in ('core', 'deep', 'rem') for s in ss)
+        res.append({
+            'stages': ss, 'minutes': minutes, 'hasStage': has_stage,
+            'wakeDate': end.strftime('%Y-%m-%d') if end else '',
+            'startHour': start.hour if start else -1,
+            'startMs': int(start.timestamp() * 1000) if start else 0,
+        })
+    return res
+
+
+def classify_sessions(sessions, d):
+    """主睡眠取起床日=d且含阶段的最长段；午睡为空type+10-17点+<4h，归发生日。"""
+    mains = sorted([s for s in sessions if s['wakeDate'] == d and s['hasStage']],
+                   key=lambda x: -x['minutes'])
+    naps = [s for s in sessions if not s['hasStage'] and 10 <= s['startHour'] < 17 and s['minutes'] < 240]
+    nap_by = {}
+    for s in naps:
+        day = local_date(s['startMs'])
+        empty_min = sum(_stage_min(x) for x in s['stages'] if str(x.get('type', '')) == '')
+        if day not in nap_by:
+            nap_by[day] = {'date': day, 'minutes': 0.0, 'count': 0}
+        nap_by[day]['minutes'] += empty_min
+        nap_by[day]['count'] += 1
+    skipped = sum(1 for s in sessions if (not mains or s is not mains[0]) and s not in naps)
+    return {'main': mains[0] if mains else None, 'naps': list(nap_by.values()), 'skipped': skipped}
+
+
+def sleep_summary(stages):
+    """阶段聚合：各阶段分钟 / 总睡眠 / 卧床 / 入睡时刻 / 夜醒次数。"""
+    by = {'core': 0.0, 'deep': 0.0, 'rem': 0.0, 'awake': 0.0}
+    first = last = None
+    for s in stages or []:
+        t = str(s.get('type', '')).lower()
+        if t in by:
+            by[t] += _stage_min(s)
+        try:
+            a = datetime.fromisoformat(s['start'])
+            b = datetime.fromisoformat(s['end'])
+            if first is None or a < first:
+                first = a
+            if last is None or b > last:
+                last = b
+        except Exception:
+            pass
+    sleep = by['core'] + by['deep'] + by['rem']
+    inbed = (last - first).total_seconds() / 60 if first and last else 0
+    return {'by': by, 'sleep': sleep, 'inbed': inbed,
+            'bed': first.strftime('%H:%M') if first else '',
+            'awakeCount': sum(1 for s in (stages or []) if str(s.get('type', '')).lower() == 'awake')}
+
+
+def parse_sleep_payload(payload):
+    """切分 + 分类 + 聚合一次完成，供导入链路直接消费（JS 侧对应 splitSessions+classifySessions）。"""
+    payload = payload or {}
+    d = payload.get('d', '')
+    stages = ((payload.get('sleep') or {}).get('stages')) or []
+    sessions = split_sessions(stages)
+    cls = classify_sessions(sessions, d)
+    result = {'main': None, 'naps': cls['naps'], 'skipped': cls['skipped']}
+    if cls['main']:
+        sm = sleep_summary(cls['main']['stages'])
+        result['main'] = {'stages': cls['main']['stages'], 'sleep': sm['sleep'],
+                          'bed': sm['bed'], 'count': len(cls['main']['stages'])}
+    return result
+
+
 def sleep_score(r, bed_hist=None, bed_target='23:30'):
     """睡眠评分 v2 —— 共享常量表（JS / Python 必须逐字一致）
        TARGET_H=8; DEEP_PCT=[13,23]; REM_PCT=[20,25];
@@ -352,13 +456,22 @@ def sleep_score(r, bed_hist=None, bed_target='23:30'):
     else:
         score = math.floor(s_dur * 0.50 + s_reg * 0.30 + s_aw * 0.20 + 0.5)
     eff = clamp(round(sleep_min / inbed * 100), 0, 100) if inbed else 0
-    return {'score': score, 'grade': sleep_grade(score), 'mode': mode, 'h': h,
+    late_flag = False
+    if cur is not None:
+        hh = cur % 1440
+        late_flag = hh >= 23 * 60 + 45 or hh < 5 * 60
+    return {'score': score, 'grade': sleep_grade(score), 'mode': mode, 'h': h, 'late': late_flag,
             'hib': math.floor(inbed / 6 + 0.5) / 10, 'sleep': sleep_min, 'napMin': nap_min,
             'totalMin': total_min, 'inbed': inbed,
             'eff': eff, 'bed': bed, 'awakeN': awake_n, 'deep': by['deep'], 'rem': by['rem'],
             'awakeMin': by['awake'] if has_stages else 0,
             'sDur': math.floor(s_dur + 0.5), 'sReg': math.floor(s_reg + 0.5), 'sAw': s_aw,
             'sDeep': math.floor(s_deep + 0.5), 'sRem': math.floor(s_rem + 0.5)}
+
+
+def water_total(logs):
+    """当日饮水总量（毫升）。"""
+    return sum(to_float(x.get('ml'), 0) or 0 for x in logs or [])
 
 
 def ex_stat(items):
@@ -478,7 +591,12 @@ _OPS = {
     'kcal_goal': kcal_goal,
     'diet_sum': diet_sum,
     'sleep_score': sleep_score,
+    'sleep_scores_batch': lambda records, bed_hist, bed_target: {k: sleep_score(v, bed_hist, bed_target) for k, v in (records or {}).items()},
+    'parse_sleep_payload': parse_sleep_payload,
+    'split_sessions': split_sessions,
+    'sleep_summary': sleep_summary,
     'ex_stat': ex_stat,
+    'water_total': water_total,
     'insight_metrics': insight_metrics,
     'validate_backup': validate_backup,
     'migrate_backup': migrate_backup,

@@ -1312,14 +1312,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=24"></script>
-<script src="./js/core/util.js?v=24"></script>
-<script src="./js/core/bus.js?v=24"></script>
-<script src="./js/core/store.js?v=24"></script>
-<script src="./js/core/auth.js?v=24"></script>
-<script src="./js/core/sync.js?v=24"></script>
-<script src="./js/ai/guard.js?v=24"></script>
-<script src="./js/schedule/bridge.js?v=24"></script>
+<script src="./js/ai/pyverify.js?v=25"></script>
+<script src="./js/ai/pybridge.js?v=25"></script>
+<script src="./js/core/util.js?v=25"></script>
+<script src="./js/core/bus.js?v=25"></script>
+<script src="./js/core/store.js?v=25"></script>
+<script src="./js/core/auth.js?v=25"></script>
+<script src="./js/core/sync.js?v=25"></script>
+<script src="./js/schedule/bridge.js?v=25"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -1514,11 +1514,7 @@ function toggleHealthPanel(){
 }
 /* 解析约定 JSON；支持外层 URL 编码。部分字段失败不影响其他字段 */
 /* 阶段时长（分钟）：用 Date.parse 处理含日期的 ISO 时间，跨午夜自然处理 */
-function stageMinutes(s){
-  const a=Date.parse(s.start),b=Date.parse(s.end);
-  if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a)return 0;
-  return (b-a)/60000;
-}
+
 /* ===== 睡眠 session 切分与分类（多段睡眠 + 午睡）=====
    规则（K 确认 2026-11-29）：
    - 相邻段间隔 > 120 分钟 → 新 session
@@ -1526,62 +1522,11 @@ function stageMinutes(s){
    - 午睡：含空 type 段 + 起始小时 ∈ [10,17) + 时长 < 240 分钟；归发生当天
    - 上一天残留段丢弃 */
 const SESSION_GAP_MIN=120;
-function localDate(ts){const d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
-function splitSessions(stages){
-  const out=[];let cur=[];
-  (stages||[]).forEach(s=>{
-    const a=Date.parse(s.start);
-    if(cur.length){
-      const prevEnd=Date.parse(cur[cur.length-1].end);
-      if(Number.isFinite(a)&&Number.isFinite(prevEnd)&&(a-prevEnd)/60000>SESSION_GAP_MIN){out.push(cur);cur=[];}
-    }
-    cur.push(s);
-  });
-  if(cur.length)out.push(cur);
-  return out.map(ss=>{
-    const starts=ss.map(s=>Date.parse(s.start)).filter(Number.isFinite);
-    const ends=ss.map(s=>Date.parse(s.end)).filter(Number.isFinite);
-    const start=starts.length?Math.min(...starts):NaN;
-    const end=ends.length?Math.max(...ends):NaN;
-    const minutes=ss.reduce((a,s)=>a+stageMinutes(s),0);
-    // 睡眠阶段只看 core/deep/rem；Awake 不算（午睡段常伴随 Awake，不能因此误判为夜间）
-    const hasStage=ss.some(s=>{const t=String(s.type||'').toLowerCase();return t==='core'||t==='deep'||t==='rem';});
-    return {stages:ss,start,end,minutes,wakeDate:Number.isFinite(end)?localDate(end):'',
-      startHour:Number.isFinite(start)?new Date(start).getHours():-1,hasStage};
-  });
-}
-function classifySessions(sessions,d){
-  // 主睡眠：起床日在 d 且含阶段；多个取时长最长
-  const mains=(sessions||[]).filter(s=>s.wakeDate===d&&s.hasStage).sort((a,b)=>b.minutes-a.minutes);
-  // 午睡：空 type + 时间窗口 + 时长上限；可能有多个，按归属日聚合
-  const naps=(sessions||[]).filter(s=>!s.hasStage&&s.startHour>=10&&s.startHour<17&&s.minutes<240);
-  const napByDate={};
-  naps.forEach(s=>{
-    const day=localDate(s.start);
-    const emptyMin=s.stages.filter(x=>String(x.type||'')==='').reduce((a,x)=>a+stageMinutes(x),0);
-    if(!napByDate[day])napByDate[day]={date:day,minutes:0,count:0};
-    napByDate[day].minutes+=emptyMin;napByDate[day].count++;
-  });
-  const skipped=(sessions||[]).filter(s=>s!==mains[0]&&!naps.includes(s)).length;
-  return {main:mains[0]||null,naps:Object.values(napByDate),skipped};
-}
+
+
+
 /* 睡眠聚合：各阶段分钟 + 总睡眠 + 卧床 + 入睡时刻（最早 start 的本地 HH:MM） */
-function sleepSummary(stages){
-  const by={core:0,deep:0,rem:0,awake:0};
-  let first=null,last=null;
-  (stages||[]).forEach(s=>{
-    const m=stageMinutes(s);
-    const t=String(s.type||'').toLowerCase();   // 兼容 Core/Deep/REM/Awake 首字母大写
-    if(by[t]!==undefined)by[t]+=m;
-    const a=Date.parse(s.start),b=Date.parse(s.end);
-    if(first===null||a<first)first=a;
-    if(last===null||b>last)last=b;
-  });
-  const sleep=by.core+by.deep+by.rem;
-  const inbed=first!==null&&last!==null?(last-first)/60000:0;
-  const bed=first!==null?new Date(first).toTimeString().slice(0,5):'';
-  return {by,sleep,inbed,bed,awakeCount:(stages||[]).filter(s=>String(s.type||'').toLowerCase()==='awake').length};
-}
+
 function parseHealthPayload(text){
   let raw=String(text||'').trim();
   if(!raw)return {ok:false,errors:['数据为空']};
@@ -1656,13 +1601,11 @@ function applyHealthData(data){
   }
   if(data.sleep){
     if(data.sleep.stages){
-      // 多段睡眠：切分 → 分类 → 只取起床日在 d 的主睡眠段
-      const sessions=splitSessions(data.sleep.stages);
-      const cls=classifySessions(sessions,d);
-      if(cls.main){
+      // 多段睡眠：Python 一次性切分 + 分类 + 聚合
+      const cls=pySleepParse({d:d,sleep:data.sleep});
+      if(cls&&cls.main){
         DB.sleep[d]={stages:cls.main.stages};   // 覆盖当天，不残留旧段
-        const sm=sleepSummary(cls.main.stages);
-        applied.push('睡眠 '+sm.sleep.toFixed(0)+' 分钟（'+cls.main.stages.length+' 段）');
+        applied.push('睡眠 '+cls.main.sleep.toFixed(0)+' 分钟（'+cls.main.count+' 段）');
       }else{
         applied.push('⚠️ 未找到'+d+'起床的睡眠数据（跳过）');
       }
@@ -1993,10 +1936,10 @@ function undoWater(){
   if(!d||!d.logs.length){alert('今天还没有饮水记录');return;}
   d.logs.pop();save();renderAll();
 }
-function todayTotal(){const d=DB.water[TODAY];return d?d.logs.reduce((a,b)=>a+b.ml,0):0;}
+
 function todayGoal(){return (DB.water[TODAY]&&DB.water[TODAY].goal)||DB.settings.goal||2000;}
 function renderWater(){
-  const total=todayTotal(),goal=todayGoal(),pct=Math.min(100,Math.round(total/goal*100));
+  const total=pyWaterTotal((DB.water[TODAY]||{}).logs),goal=todayGoal(),pct=Math.min(100,Math.round(total/goal*100));
   document.getElementById('wNow').textContent=total;
   document.getElementById('wGoalTxt').textContent=goal;
   document.getElementById('wPct').textContent=pct+'%';
@@ -2179,12 +2122,7 @@ const RECIPES=[
           {m:'加餐',d:'无糖酸奶',k:150,how:'酸奶 150g'}]},
 ];
 
-function kcalGoal(){
-  const s=DB.settings,w=+s.weight||60,h=+s.height||170,a=+s.age||30;
-  const bmr=10*w+6.25*h-5*a+(s.sex==='m'?5:-161);
-  const tdee=bmr*(+s.act||1.55);
-  return {bmr:Math.round(bmr),tdee:Math.round(tdee),goal:Math.max(1200,Math.round((tdee+(+s.adj||0))/10)*10)};
-}
+
 function saveK(){
   const s=DB.settings;
   s.height=+document.getElementById('height').value||170;
@@ -2194,9 +2132,7 @@ function saveK(){
   s.adj=+document.getElementById('adj').value||0;
   save();renderDiet();renderOverview();buildInsight();
 }
-function dietSum(){
-  return (DB.diet[TODAY]||[]).reduce((a,b)=>({k:a.k+b.k,p:a.p+b.p,c:a.c+b.c,f:a.f+b.f}),{k:0,p:0,c:0,f:0});
-}
+
 function addFood(){
   if(!selFood){alert('请先搜索并选择一个食物');return;}
   const g=+document.getElementById('gram').value||0;
@@ -2209,7 +2145,7 @@ function addFood(){
 }
 function delFood(i){DB.diet[TODAY].splice(i,1);save();renderDiet();renderOverview();}
 function renderDiet(){
-  const s=dietSum(),G=kcalGoal(),pct=Math.min(100,Math.round(s.k/G.goal*100));
+  const s=pyDietSum(DB.diet[TODAY]||[]),G=pyKcalGoal(DB.settings),pct=Math.min(100,Math.round(s.k/G.goal*100));
   document.getElementById('kNow').textContent=s.k;
   document.getElementById('kGoalTxt').textContent=G.goal;
   document.getElementById('kPct').textContent=pct+'%';
@@ -2360,7 +2296,7 @@ function shiftRecipe(d){
   renderRecipe();
 }
 function renderRecipe(){
-  const r=RECIPES[recipeIdx()],G=kcalGoal(),total=r.meals.reduce((a,b)=>a+b.k,0);
+  const r=RECIPES[recipeIdx()],G=pyKcalGoal(DB.settings),total=r.meals.reduce((a,b)=>a+b.k,0);
   const icon={早餐:'🌅',午餐:'☀️',晚餐:'🌙',加餐:'🍎'};
   document.getElementById('recipeBox').innerHTML=`
     <div class="recipe-head">
@@ -2398,53 +2334,9 @@ function applyRecipe(){
    基础模式: 时长50 + 规律30 + 中断20（Apple）
    增强模式: 时长50 + 规律20 + 质量30（中断40% + 深睡30% + REM30%）
    ================================================================= */
-function sleepGrade(s){return s<=40?'非常低':s<=60?'低':s<=80?'一般':s<=95?'高':'非常高';}
-function bedMinutes(hhmm){
-  const p=String(hhmm||'').split(':').map(Number);
-  if(p.length<2||!Number.isFinite(p[0]))return null;
-  let v=p[0]*60+(p[1]||0);
-  if(v<720)v+=1440;   // 凌晨就寝（<12:00）归到次日，便于算术平均
-  return v;
-}
-function sleepCalc(r,bedHist){
-  if(!r)return null;
-  const hasStages=Array.isArray(r.stages)&&r.stages.length>0;
-  let sleepMin=0,inbed=0,awakeN=0,bed='',deep=0,rem=0,awakeMin=0;
-  if(hasStages){
-    const sm=sleepSummary(r.stages);
-    sleepMin=sm.sleep;inbed=sm.inbed;awakeN=sm.awakeCount;bed=sm.bed;
-    deep=sm.by.deep;rem=sm.by.rem;awakeMin=sm.by.awake;
-  }else{
-    sleepMin=+r.min||0;awakeN=+r.awake||0;bed=r.bed||'';
-    inbed=sleepMin+awakeN*8;   // 基础模式无阶段，卧床近似
-  }
-  // 午睡补偿：只加到时长分，不稀释深睡/REM 占比
-  const napMin=+r.napMin||0;
-  const totalMin=sleepMin+napMin;
-  const h=Math.round(totalMin/6)/10;
-  const sDur=clamp(100-Math.abs(h-8)*25,0,100);
-  // 就寝规律：历史均值70% + 就寝目标30%（无历史退化为纯目标）
-  const ref=bedRef(bedHist||[]);
-  const cur=bedMinutes(bed);
-  const diff=cur===null?30:Math.abs(cur-ref);
-  const sReg=clamp(100-diff*1.0,0,100);
-  const sAw=[100,75,55,35,15,8][Math.min(awakeN,5)];
-  let score,sDeep=100,sRem=100,mode='基础';
-  if(hasStages){
-    mode='增强';
-    const dp=sleepMin?deep/sleepMin*100:0, rp=sleepMin?rem/sleepMin*100:0;
-    sDeep=dp<13?clamp(100-(13-dp)*5,0,100):dp>23?clamp(100-(dp-23)*5,0,100):100;
-    sRem=rp<20?clamp(100-(20-rp)*5,0,100):rp>25?clamp(100-(rp-25)*5,0,100):100;
-    const quality=sAw*0.4+sDeep*0.3+sRem*0.3;
-    score=Math.round(sDur*0.50+sReg*0.20+quality*0.30);
-  }else{
-    score=Math.round(sDur*0.50+sReg*0.30+sAw*0.20);
-  }
-  const eff=sleepMin&&inbed?clamp(Math.round(sleepMin/inbed*100),0,100):0;
-  return {score,grade:sleepGrade(score),mode,h,hib:Math.round(inbed/6)/10,
-    sleep:sleepMin,napMin,totalMin,inbed,eff,bed,awakeN,deep,rem,awakeMin,
-    sDur:Math.round(sDur),sReg:Math.round(sReg),sAw,sDeep:Math.round(sDeep),sRem:Math.round(sRem)};
-}
+
+
+
 /* 本地就寝历史（规律分用算术平均，最多 30 天） */
 function bedHist(){
   if(Array.isArray(DB.sleepHist)&&DB.sleepHist.length)return DB.sleepHist;
@@ -2453,7 +2345,7 @@ function bedHist(){
 /* 从 DB.sleep 重建就寝历史：每天一条，按日期排序，避免重复导入同一天污染平均 */
 function rebuildBedHist(){
   const rows=Object.keys(DB.sleep).sort()
-    .map(d=>{const r=DB.sleep[d];const b=r&&(r.stages?sleepSummary(r.stages).bed:r.bed);return b&&/^\d{1,2}:\d{2}$/.test(b)?b:null;})
+    .map(d=>{const r=DB.sleep[d];const sm=r&&r.stages?pySleepSummary(r.stages):null;const b=r&&(sm?sm.bed:r.bed);return b&&/^\d{1,2}:\d{2}$/.test(b)?b:null;})
     .filter(Boolean);
   DB.sleepHist=rows.slice(-30);
   try{localStorage.setItem('bio_bedtime_hist',JSON.stringify(DB.sleepHist));}catch(e){}
@@ -2468,13 +2360,7 @@ function setBedTarget(v){
   DB.settings.bedTarget=v;save();renderAll();
 }
 /* 规律分参考基准：历史均值70% + 就寝目标30%；无历史退化为纯目标。返回分钟数。 */
-function bedRef(hist){
-  const target=bedMinutes(bedTarget());
-  const hs=(hist||[]).map(bedMinutes).filter(v=>v!==null);
-  if(!hs.length)return target;
-  const avg=hs.reduce((a,b)=>a+b,0)/hs.length;
-  return avg*0.7+target*0.3;
-}
+
 function previewSleep(){
   // 手动录入 = 基础模式：上床/起床跨度作为睡眠时长
   const bed=document.getElementById('bedtime').value,wake=document.getElementById('waketime').value;
@@ -2482,8 +2368,7 @@ function previewSleep(){
   if(mins<=0)mins+=1440;
   const awake=+document.getElementById('awake').value||0;
   const r={min:mins,awake,bed};
-  const P=pyCall('sleep_score',{r:r,bed_hist:bedHist(),bed_target:bedTarget()});
-  const c=P.ok ? P.data : sleepCalc(r,bedHist());  // Python 优先，JS 降级
+  const c=pySleepCalc(r,bedHist(),bedTarget());
   if(!c)return;
   document.getElementById('sPreview').innerHTML=
     `睡眠 <b style="color:var(--rose)">${c.h}h</b> ｜ 规律 <b>${c.sReg}</b> ｜ 中断 <b>${c.sAw}</b>
@@ -2542,7 +2427,8 @@ function addSleep(){
 function renderSleep(){
   const ks=Object.keys(DB.sleep).sort();
   const hist=bedHist();
-  const cur=sleepCalc(DB.sleep[TODAY]||DB.sleep[ks[ks.length-1]],hist);
+  const allScores=pySleepCalcBatch(DB.sleep,hist,bedTarget());
+  const cur=allScores[DB.sleep[TODAY]?TODAY:ks[ks.length-1]];
   const C2=2*Math.PI*58;
   if(cur){
     document.getElementById('sScore').textContent=cur.score;
@@ -2585,7 +2471,7 @@ function renderSleep(){
   }
   const list=[...ks].reverse();
   document.getElementById('sleepList').innerHTML=list.length?list.map(k=>{
-    const c=sleepCalc(DB.sleep[k],hist);
+    const c=allScores[k]||{h:0,score:0};
     return `<div class="row"><span>${k.slice(5)}</span>
       <span style="font-weight:600;color:var(--rose)">😴 ${c.h}h</span>
       <span class="t">⭐${c.score}</span></div>`;}).join(''):'<div class="empty">还没有记录</div>';
@@ -2595,12 +2481,11 @@ function buildSleepTips(){
   const ks=Object.keys(DB.sleep).sort().slice(-7);
   const out=[];
   if(!ks.length){document.getElementById('sleepTips').innerHTML='<div class="empty">记录一晚就能看到分析</div>';return;}
-  const hist=bedHist();
-  const cs=ks.map(k=>sleepCalc(DB.sleep[k],hist));
+  const cs=Object.values(pySleepCalcBatch(DB.sleep,bedHist(),bedTarget()));
   const avgH=cs.reduce((a,b)=>a+b.h,0)/cs.length;
   const avgS=cs.reduce((a,b)=>a+b.score,0)/cs.length;
-  // 晚睡改为数值比较（旧字符串比较有 '23:30'<'05:00' 的字典序 bug）
-  const late=cs.filter(c=>{const m=bedMinutes(c.bed);return m!==null&&(m%1440>=23*60+45||m%1440<5*60);}).length;
+  // 晚睡标志由 Python 用数值比较算出（JS 侧不做计算）
+  const late=cs.filter(c=>c.late).length;
   const awDays=cs.filter(c=>c.awakeN>=2).length;
   const bedSet={};cs.forEach(c=>bedSet[c.bed]=1);
   const irreg=Object.keys(bedSet).length>=5;
@@ -2630,7 +2515,7 @@ const EXS=[
 const INTF={l:0.8,m:1.0,h:1.15};
 const INT_LABEL={l:'低',m:'中',h:'高'};
 
-/* AI 守卫层已移至 js/ai/guard.js（spIsAnomalous / spNormalize / spDateRange / spSummarizeExercise / spToPayload / spHumanNotes） */
+/* AI 守卫层已全部移至 Python 内核（py/main.py 的 sp* 系列），JS 侧不再计算 */
 /* ---------- Mock 解释（三段式，对应网页 3 的 _mock_explain） ---------- */
 function spMockExplain(s){
   const c=s.coverage, p=s.period;
@@ -2674,7 +2559,8 @@ function spMockExplain(s){
     unknown.push('- 记录里能看到的变化，可能是课程安排、天气、睡眠或社交活动共同作用的结果；现有记录没有包含这些信息，因此无法确认是哪一种。');
     unknown.push('- 同时发生的变化不能直接写成因果关系，这里只描述现象。');
   }
-  spHumanNotes(s).forEach(n=>boundary.push('- '+n));
+  const HN=pyCall('human_notes',{s:s});
+  (HN.ok?HN.data:[]).forEach(n=>boundary.push('- '+n));
 
   const text =
     '### 观察到的现象\n'+observed.join('\n')+
@@ -3082,7 +2968,7 @@ function quickEx(min){
   addEx();
 }
 function delEx(i){DB.ex[TODAY].splice(i,1);save();renderSport();renderOverview();buildInsight();}
-function exStat(d){return (DB.ex[d]||[]).reduce((a,b)=>({min:a.min+(b.min||0),kcal:a.kcal+(b.kcal||0)}),{min:0,kcal:0});}
+
 
 /* ---------- 运动页渲染（新版，适配重写后的 HTML） ---------- */
 function renderSport(){
@@ -3097,9 +2983,8 @@ function renderSport(){
   }
   const start=startEl.value, end=endEl.value;
   if(start>end){return;}
-  /* Python 优先，JS 降级：PyScript 未就绪或异常时行为与改造前完全一致 */
-  const P=pyCall('sp_summarize_exercise',{ex:DB.ex,start:start,end:end});
-  const s=P.ok ? P.data : spSummarizeExercise(start, end);
+  const s=pyExSummary(DB.ex,start,end);
+  if(!s)return;
 
   document.getElementById('spTotal').textContent=s.totals.minutes;
   document.getElementById('spCov').textContent=s.coverage.days_with_valid_record+'/'+s.coverage.total_days;
@@ -3109,7 +2994,8 @@ function renderSport(){
   document.getElementById('spTrend').textContent=s.trend.direction;
   document.getElementById('spPeriodTag').textContent=start+' ~ '+end;
 
-  const notes = s._notes || spHumanNotes(s);  // Python 结果自带 notes，避免二次跨桥
+  const HR=pyCall('human_notes',{s:s});
+  const notes = s._notes || (HR.ok?HR.data:[]);
   document.getElementById('spNotes').innerHTML=notes.map(n=>'<div class="hint">· '+esc(n)+'</div>').join('');
 
   let dHtml='<div style="font-size:12.5px;line-height:2">';
@@ -3277,10 +3163,11 @@ async function genExplain(btnEl){
   const btn = btnEl || document.activeElement;
   const oldText = btn.textContent;
   btn.textContent = "正在分析..."; btn.disabled = true;
-  const s = spSummarizeExercise(start, end);
+  const s = pyExSummary(DB.ex,start,end);
+  if(!s)return;
 
   try {
-    const text = await callAI(PROMPT_EXPLAIN, JSON.stringify(spToPayload(s)));
+    const text = await callAI(PROMPT_EXPLAIN, JSON.stringify(pyCall('sp_to_payload',{s:s}).data||{}));
     renderAIResult({ ok:true, mode:'live', text: text }, document.getElementById('explainResult'));
     return; // 成功直接返回
   } catch (err) {
@@ -3302,11 +3189,12 @@ async function genAdvise(btnEl){
   const btn = btnEl || document.activeElement;
   const oldText = btn.textContent;
   btn.textContent = "正在规划..."; btn.disabled = true;
-  const s=spSummarizeExercise(start, end);
+  const s=pyExSummary(DB.ex,start,end);
+  if(!s)return;
   const p=DB.sportProfile||SP_DEFAULT_PROFILE;
 
   try {
-    const text = await callAI(PROMPT_ADVISE, `用户档案：${JSON.stringify(p)}\n近期数据：${JSON.stringify(spToPayload(s))}`);
+    const text = await callAI(PROMPT_ADVISE, `用户档案：${JSON.stringify(p)}\n近期数据：${JSON.stringify(pyCall('sp_to_payload',{s:s}).data||{})}`);
     const parsed = extractJsonFromText(text);
     // 修复：入库前先校验字段并试转 JSON，避免坏数据先 push 再抛错导致重复计划
     if (parsed && parsed.actions && Array.isArray(parsed.actions)) {
@@ -3460,7 +3348,7 @@ function axis(c,W,h,pad,mn,mx,fmtf){
 function drawSleepChart(){
   const cv=document.getElementById('sleepChart');if(!cv||!cv.clientWidth)return;
   const {c,W,h}=prep(cv,200),pad={l:34,r:16,t:16,b:28},days=last7();
-  const cs=days.map(d=>DB.sleep[d]?sleepCalc(DB.sleep[d],bedHist()):null);
+  const allSc=pySleepCalcBatch(DB.sleep,bedHist(),bedTarget());const cs=days.map(d=>DB.sleep[d]?allSc[d]:null);
   const have=cs.map((x,i)=>x?i:-1).filter(i=>i>=0);
   if(!have.length){c.fillStyle='#a9998f';c.font='13px sans-serif';c.textAlign='center';
     c.fillText('记录一晚睡眠就能看到趋势',W/2,h/2);return;}
@@ -3499,7 +3387,7 @@ function drawSleepChart(){
 function drawExChart(){
   const cv=document.getElementById('exChart');if(!cv||!cv.clientWidth)return;
   const {c,W,h}=prep(cv,200),pad={l:38,r:16,t:16,b:28},days=last7();
-  const st=days.map(d=>exStat(d));
+  const st=days.map(d=>pyExStat(DB.ex[d]||[]));
   const gk=+DB.settings.goalKcal||200;
   let mx=Math.max(gk*1.25,...st.map(x=>x.kcal));if(mx<=0)mx=gk;
   const X=i=>pad.l+(W-pad.l-pad.r)*(i+0.5)/7;
@@ -3527,12 +3415,12 @@ function drawExChart(){
 function drawChart2(){
   const cv=document.getElementById('chart2');if(!cv)return;
   const {c,W,h}=prep(cv,210),pad={l:30,r:16,t:18,b:28},days=last7();
-  const gW=+DB.settings.goal||2000,gK=kcalGoal().goal,gM=+DB.settings.goalMin||30;
+  const gW=+DB.settings.goal||2000,gK=pyKcalGoal(DB.settings).goal,gM=+DB.settings.goalMin||30;
   const series=[
     {name:'饮水',col:'#5f8fa8',v:days.map(d=>{const x=DB.water[d];return x?Math.min(1.3,x.logs.reduce((a,b)=>a+b.ml,0)/gW):0;})},
     {name:'饮食',col:'#c98a2e',v:days.map(d=>Math.min(1.3,(DB.diet[d]||[]).reduce((a,b)=>a+b.k,0)/gK))},
-    {name:'睡眠',col:'#8d7aa0',v:days.map(d=>DB.sleep[d]?Math.min(1.3,sleepCalc(DB.sleep[d],bedHist()).h/8):0)},
-    {name:'运动',col:'#5f8d6e',v:days.map(d=>Math.min(1.3,exStat(d).min/gM))}
+    {name:'睡眠',col:'#8d7aa0',v:days.slice(0,7).map(d=>DB.sleep[d]?Math.min(1.3,(pySleepCalc(DB.sleep[d],bedHist(),bedTarget())||{h:0}).h/8):0)},
+    {name:'运动',col:'#5f8d6e',v:days.map(d=>Math.min(1.3,pyExStat(DB.ex[d]||[]).min/gM))}
   ];
   const X=i=>pad.l+(W-pad.l-pad.r)*i/6;
   const Y=v=>pad.t+(h-pad.t-pad.b)*(1-v/1.3);
@@ -3553,35 +3441,18 @@ function drawChart2(){
 function buildInsight(){
   const out=[];
   const days=last7();
-  /* Python 计算内核优先；未就绪时完全回退到下面的 JS 原逻辑 */
+  // 计算全部由 Python 承担（首屏已确保 PY_READY）
   const PY=pyCall('insight_metrics',{db:DB,today:TODAY,week_days:days});
-
-  // JS 降级路径（原逻辑，保持行为一致）
-  const ks=Object.keys(DB.sleep).sort().slice(-7);
-  const wdays=Object.keys(DB.water).sort().slice(-7);
-  const wavgJS=wdays.length?Math.round(wdays.reduce((a,k)=>a+DB.water[k].logs.reduce((x,y)=>x+y.ml,0),0)/wdays.length):0;
-  const wgoalJS=+DB.settings.goal||2000;
-  let avgH,avgS,late,tired;
-  if(ks.length){
-    const cs=ks.map(k=>sleepCalc(DB.sleep[k],bedHist()));
-    avgH=cs.reduce((a,b)=>a+b.h,0)/cs.length;
-    avgS=Math.round(cs.reduce((a,b)=>a+b.score,0)/cs.length);
-    late=cs.filter(c=>{const m=bedMinutes(c.bed);return m!==null&&(m%1440>=23*60+45||m%1440<5*60);}).length;
-    tired=cs.filter(c=>c.score<=40).length;
-  }
-  const wmJS=days.reduce((a,d)=>a+exStat(d).min,0),wkJS=days.reduce((a,d)=>a+exStat(d).kcal,0);
-  const GJS=kcalGoal(),dsJS=dietSum(),itemsJS=(DB.diet[TODAY]||[]).length;
-  const wtJS=todayTotal();
-
-  // 统一取值：Python 就绪则用其结果，否则用 JS
   const D=PY.ok?PY.data:null;
-  const avgH2=D?D.sleep.avg_h:avgH, avgS2=D?D.sleep.avg_score:avgS;
-  const late2=D?D.sleep.late:late, tired2=D?D.sleep.tired:tired;
-  const wm=D?D.ex.minutes7:wmJS, wk=D?D.ex.kcal7:wkJS;
-  const gm=D?D.ex.goal_min:(+DB.settings.goalMin||30);
-  const G=D?{goal:D.kcal.goal}:GJS, ds=D?{k:D.kcal.today,p:D.kcal.protein}:dsJS;
-  const items=D?D.kcal.items:itemsJS;
-  const wgoal=D?D.water.goal:wgoalJS, wt=D?D.water.today:wtJS, wavg=D?D.water.avg7:wavgJS;
+  if(!D)return;
+  const ks=Object.keys(DB.sleep).sort().slice(-7);
+  const avgH2=D.sleep.avg_h, avgS2=D.sleep.avg_score;
+  const late2=D.sleep.late, tired2=D.sleep.tired;
+  const wm=D.ex.minutes7, wk=D.ex.kcal7;
+  const gm=D.ex.goal_min;
+  const G={goal:D.kcal.goal}, ds={k:D.kcal.today,p:D.kcal.protein};
+  const items=D.kcal.items;
+  const wgoal=D.water.goal, wt=D.water.today, wavg=D.water.avg7;
 
   if(ks.length){
     out.push({t:'近 7 天平均睡眠 <b>'+Number(avgH2).toFixed(1)+' 小时</b>，评分 <b>'+avgS2+'</b> 分。',c:avgH2<7?'b':'g'});
@@ -3615,9 +3486,9 @@ const POOL=[
 ];
 function genAction(){
   const ks=Object.keys(DB.sleep).sort().slice(-7);
-  const late=ks.filter(k=>{const m=bedMinutes(sleepCalc(DB.sleep[k],bedHist()).bed);return m!==null&&m%1440>=23*60+45;}).length;
-  const wlow=todayTotal()<(+DB.settings.goal||2000)*0.6;
-  const exlow=last7().reduce((a,d)=>a+exStat(d).min,0)<150;
+  const late=Object.values(pySleepCalcBatch(DB.sleep,bedHist(),bedTarget())).filter(c=>c.late).length;
+  const wlow=pyWaterTotal((DB.water[TODAY]||{}).logs)<(+DB.settings.goal||2000)*0.6;
+  const exlow=last7().reduce((a,d)=>a+pyExStat(DB.ex[d]||[]).min,0)<150;
   const pool=POOL.map(x=>{
     let s=Math.random();
     if(/睡|手机|拉伸/.test(x.t))s+=late*0.6;
@@ -3820,8 +3691,6 @@ function importData(inp){
       const M=pyCall('migrate_backup',{obj:o});
       if(M.ok) o=M.data;  // Python 迁移成功则用其结果
     }
-    // Python 未就绪时走原 JS 兜底：仍做 sleep 数组迁移与密钥清理
-    if(o.settings && o.settings.apiKey) delete o.settings.apiKey;
     if(o.water)DB.water=o.water;if(o.sleep)DB.sleep=o.sleep;if(o.settings)Object.assign(DB.settings,o.settings);
     if(o.diet)DB.diet=o.diet;if(o.foods)DB.foods=o.foods;if(o.ex)DB.ex=o.ex;
     if(o.sportProfile)DB.sportProfile=o.sportProfile;
@@ -3832,10 +3701,6 @@ function importData(inp){
     if(!DB.diet[TODAY])DB.diet[TODAY]=[];if(!DB.ex[TODAY])DB.ex[TODAY]=[];
     if(!DB.steps[TODAY])DB.steps[TODAY]={goal:8000,logs:[],synced:0};
     if(!DB.journal[TODAY])DB.journal[TODAY]={mood:0,note:'',events:[],review:null};
-    // 睡眠 v2：只保留 stages / min 新格式，旧格式丢弃
-    Object.keys(DB.sleep).forEach(d=>{const r=DB.sleep[d];
-      const ok=r&&!Array.isArray(r)&&((Array.isArray(r.stages)&&r.stages.length)||r.min!==undefined);
-      if(!ok)delete DB.sleep[d];});
     save();loadSettings();renderAll();alert('导入成功');}catch(x){alert('文件格式不正确');}};
   rd.readAsText(f);inp.value='';
 }
@@ -3875,9 +3740,9 @@ function renderStats(){
 
 /* ---------- 总览 ---------- */
 function renderOverview(){
-  const r=DB.sleep[TODAY],ds=dietSum(),es=exStat(TODAY),sc=sleepCalc(r,bedHist());
+  const r=DB.sleep[TODAY],ds=pyDietSum(DB.diet[TODAY]||[]),es=pyExStat(DB.ex[TODAY]||[]),sc=r?pySleepCalc(r,bedHist(),bedTarget()):null;
   const set=(id,v)=>{const el=document.getElementById(id); if(el) el.textContent=v;};
-  set('sWater',todayTotal());
+  set('sWater',pyWaterTotal((DB.water[TODAY]||{}).logs));
   set('sKcal',ds.k);
   set('sSleep',r?sc.h:'--');
   set('sScore2',r?sc.score:'--');
@@ -4096,9 +3961,14 @@ document.getElementById('eDate').value=TODAY;
 initExSelect();
 loadSettings();
 loadProfile();
-renderAll();
-consumeHealthUrlParam();  // iOS 快捷指令 URL 参数自动导入（导入后清参数）
-rebuildBedHist();         // 就寝历史从 DB.sleep 重建，去重 + 修复旧格式
+if(window.PY_READY)renderAll();
+else{
+  var boot=document.createElement('div');
+  boot.id='bootMask';
+  boot.style.cssText='display:flex;position:fixed;inset:0;z-index:9999;background:rgba(250,248,250,.96);align-items:center;justify-content:center;flex-direction:column;gap:12px;';
+  boot.innerHTML='<div style="font-size:20px;color:#8d7aa0;">🧮 正在加载计算引擎</div><div style="font-size:13px;color:#a9998f;">首次加载约需数秒，请保持网络通畅</div>';
+  document.body.appendChild(boot);
+}
 /* 恢复 CloudBase 会话：有登录则自动拉取云端数据一次 */
 if(typeof Auth!=='undefined'){
   Auth.restore().then(u=>{
@@ -4115,14 +3985,21 @@ setInterval(()=>{if(today()!==TODAY)location.reload();},60000);
 if('serviceWorker' in navigator && location.protocol!=='file:'){
   window.addEventListener('load',()=>{navigator.serviceWorker.register('./sw.js').catch(()=>{});});
 }
-/* Python 引擎就绪后静默重算一次（首屏已由 JS 完整渲染，用户无感知） */
+/* Python 就绪后首次渲染全部计算内容（纯 Python 计算，JS 不参与） */
 window.addEventListener('pyboost:ready',()=>{
-  try{ renderAll(); }catch(e){ console.warn('[py] re-render failed',e); }
+  var boot=document.getElementById('bootMask');
+  if(boot)boot.style.display='none';
+  try{
+    consumeHealthUrlParam();  // URL 导入依赖 Python 切分
+    rebuildBedHist();         // 就寝历史依赖 Python sleep_summary
+    renderAll();
+  }catch(e){ console.warn('[py] render failed',e); }
 });
 </script>
 
 <!-- ============ 浏览器内 Python（PyScript）· 计算思维课程作业 ============ -->
-<div id="pyStatus" class="py-status loading" aria-live="polite">Python 引擎加载中…（页面功能可正常使用）</div>
+<div id="pyStatus" class="py-status loading" aria-live="polite">Python 引擎加载中…</div>
+
 <button class="py-src-btn" onclick="showPySource()" title="查看浏览器内运行的 Python 源码">🐍 查看 Python 源码</button>
 <button class="py-src-btn" style="bottom:88px;" onclick="showParity()" title="JS 与 Python 双实现一致性验证">✓ 验证一致性</button>
 <!-- 源码内联块：由 node tools/embed_py.mjs 从 py/main.py 同步；file:// 下无法 fetch 本地 .py -->
@@ -4415,6 +4292,110 @@ def sleep_grade(s):
     return '非常低' if s <= 40 else '低' if s <= 60 else '一般' if s <= 80 else '高' if s <= 95 else '非常高'
 
 
+def local_date(ts):
+    """毫秒时间戳 → 本地 YYYY-MM-DD（JS 侧 localDate 的 Python 版）。"""
+    d = datetime.fromtimestamp(ts / 1000)
+    return d.strftime('%Y-%m-%d')
+
+
+def split_sessions(stages, gap_min=120):
+    """按相邻段间隔切分睡眠 session；规则与 JS splitSessions 一致。"""
+    out, cur = [], []
+    for s in stages or []:
+        try:
+            a = datetime.fromisoformat(s['start'])
+        except Exception:
+            a = None
+        if cur:
+            try:
+                prev_end = datetime.fromisoformat(cur[-1]['end'])
+                if a and (a - prev_end).total_seconds() / 60 > gap_min:
+                    out.append(cur)
+                    cur = []
+            except Exception:
+                pass
+        cur.append(s)
+    if cur:
+        out.append(cur)
+    res = []
+    for ss in out:
+        starts, ends = [], []
+        minutes = 0.0
+        for s in ss:
+            minutes += _stage_min(s)
+            try:
+                starts.append(datetime.fromisoformat(s['start']))
+                ends.append(datetime.fromisoformat(s['end']))
+            except Exception:
+                pass
+        start = min(starts) if starts else None
+        end = max(ends) if ends else None
+        has_stage = any(str(s.get('type', '')).lower() in ('core', 'deep', 'rem') for s in ss)
+        res.append({
+            'stages': ss, 'minutes': minutes, 'hasStage': has_stage,
+            'wakeDate': end.strftime('%Y-%m-%d') if end else '',
+            'startHour': start.hour if start else -1,
+            'startMs': int(start.timestamp() * 1000) if start else 0,
+        })
+    return res
+
+
+def classify_sessions(sessions, d):
+    """主睡眠取起床日=d且含阶段的最长段；午睡为空type+10-17点+<4h，归发生日。"""
+    mains = sorted([s for s in sessions if s['wakeDate'] == d and s['hasStage']],
+                   key=lambda x: -x['minutes'])
+    naps = [s for s in sessions if not s['hasStage'] and 10 <= s['startHour'] < 17 and s['minutes'] < 240]
+    nap_by = {}
+    for s in naps:
+        day = local_date(s['startMs'])
+        empty_min = sum(_stage_min(x) for x in s['stages'] if str(x.get('type', '')) == '')
+        if day not in nap_by:
+            nap_by[day] = {'date': day, 'minutes': 0.0, 'count': 0}
+        nap_by[day]['minutes'] += empty_min
+        nap_by[day]['count'] += 1
+    skipped = sum(1 for s in sessions if (not mains or s is not mains[0]) and s not in naps)
+    return {'main': mains[0] if mains else None, 'naps': list(nap_by.values()), 'skipped': skipped}
+
+
+def sleep_summary(stages):
+    """阶段聚合：各阶段分钟 / 总睡眠 / 卧床 / 入睡时刻 / 夜醒次数。"""
+    by = {'core': 0.0, 'deep': 0.0, 'rem': 0.0, 'awake': 0.0}
+    first = last = None
+    for s in stages or []:
+        t = str(s.get('type', '')).lower()
+        if t in by:
+            by[t] += _stage_min(s)
+        try:
+            a = datetime.fromisoformat(s['start'])
+            b = datetime.fromisoformat(s['end'])
+            if first is None or a < first:
+                first = a
+            if last is None or b > last:
+                last = b
+        except Exception:
+            pass
+    sleep = by['core'] + by['deep'] + by['rem']
+    inbed = (last - first).total_seconds() / 60 if first and last else 0
+    return {'by': by, 'sleep': sleep, 'inbed': inbed,
+            'bed': first.strftime('%H:%M') if first else '',
+            'awakeCount': sum(1 for s in (stages or []) if str(s.get('type', '')).lower() == 'awake')}
+
+
+def parse_sleep_payload(payload):
+    """切分 + 分类 + 聚合一次完成，供导入链路直接消费（JS 侧对应 splitSessions+classifySessions）。"""
+    payload = payload or {}
+    d = payload.get('d', '')
+    stages = ((payload.get('sleep') or {}).get('stages')) or []
+    sessions = split_sessions(stages)
+    cls = classify_sessions(sessions, d)
+    result = {'main': None, 'naps': cls['naps'], 'skipped': cls['skipped']}
+    if cls['main']:
+        sm = sleep_summary(cls['main']['stages'])
+        result['main'] = {'stages': cls['main']['stages'], 'sleep': sm['sleep'],
+                          'bed': sm['bed'], 'count': len(cls['main']['stages'])}
+    return result
+
+
 def sleep_score(r, bed_hist=None, bed_target='23:30'):
     """睡眠评分 v2 —— 共享常量表（JS / Python 必须逐字一致）
        TARGET_H=8; DEEP_PCT=[13,23]; REM_PCT=[20,25];
@@ -4480,13 +4461,22 @@ def sleep_score(r, bed_hist=None, bed_target='23:30'):
     else:
         score = math.floor(s_dur * 0.50 + s_reg * 0.30 + s_aw * 0.20 + 0.5)
     eff = clamp(round(sleep_min / inbed * 100), 0, 100) if inbed else 0
-    return {'score': score, 'grade': sleep_grade(score), 'mode': mode, 'h': h,
+    late_flag = False
+    if cur is not None:
+        hh = cur % 1440
+        late_flag = hh >= 23 * 60 + 45 or hh < 5 * 60
+    return {'score': score, 'grade': sleep_grade(score), 'mode': mode, 'h': h, 'late': late_flag,
             'hib': math.floor(inbed / 6 + 0.5) / 10, 'sleep': sleep_min, 'napMin': nap_min,
             'totalMin': total_min, 'inbed': inbed,
             'eff': eff, 'bed': bed, 'awakeN': awake_n, 'deep': by['deep'], 'rem': by['rem'],
             'awakeMin': by['awake'] if has_stages else 0,
             'sDur': math.floor(s_dur + 0.5), 'sReg': math.floor(s_reg + 0.5), 'sAw': s_aw,
             'sDeep': math.floor(s_deep + 0.5), 'sRem': math.floor(s_rem + 0.5)}
+
+
+def water_total(logs):
+    """当日饮水总量（毫升）。"""
+    return sum(to_float(x.get('ml'), 0) or 0 for x in logs or [])
 
 
 def ex_stat(items):
@@ -4606,7 +4596,12 @@ _OPS = {
     'kcal_goal': kcal_goal,
     'diet_sum': diet_sum,
     'sleep_score': sleep_score,
+    'sleep_scores_batch': lambda records, bed_hist, bed_target: {k: sleep_score(v, bed_hist, bed_target) for k, v in (records or {}).items()},
+    'parse_sleep_payload': parse_sleep_payload,
+    'split_sessions': split_sessions,
+    'sleep_summary': sleep_summary,
     'ex_stat': ex_stat,
+    'water_total': water_total,
     'insight_metrics': insight_metrics,
     'validate_backup': validate_backup,
     'migrate_backup': migrate_backup,
@@ -4684,6 +4679,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=24"></script>
+
 </body>
 </html>
