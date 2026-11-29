@@ -1487,6 +1487,28 @@ function toggleHealthPanel(){
   if(p)p.style.display=(p.style.display==='none')?'':'none';
 }
 /* 解析约定 JSON；支持外层 URL 编码。部分字段失败不影响其他字段 */
+/* 阶段时长（分钟）：用 Date.parse 处理含日期的 ISO 时间，跨午夜自然处理 */
+function stageMinutes(s){
+  const a=Date.parse(s.start),b=Date.parse(s.end);
+  if(!Number.isFinite(a)||!Number.isFinite(b)||b<=a)return 0;
+  return (b-a)/60000;
+}
+/* 睡眠聚合：各阶段分钟 + 总睡眠 + 卧床 + 入睡时刻（最早 start 的本地 HH:MM） */
+function sleepSummary(stages){
+  const by={core:0,deep:0,rem:0,awake:0};
+  let first=null,last=null;
+  (stages||[]).forEach(s=>{
+    const m=stageMinutes(s);
+    if(by[s.type]!==undefined)by[s.type]+=m;
+    const a=Date.parse(s.start),b=Date.parse(s.end);
+    if(first===null||a<first)first=a;
+    if(last===null||b>last)last=b;
+  });
+  const sleep=by.core+by.deep+by.rem;
+  const inbed=first!==null&&last!==null?(last-first)/60000:0;
+  const bed=first!==null?new Date(first).toTimeString().slice(0,5):'';
+  return {by,sleep,inbed,bed,awakeCount:(stages||[]).filter(s=>s.type==='awake').length};
+}
 function parseHealthPayload(text){
   let raw=String(text||'').trim();
   if(!raw)return {ok:false,errors:['数据为空']};
@@ -1506,9 +1528,35 @@ function parseHealthPayload(text){
   const num=(v,lo,hi)=>{const n=Number(v);return Number.isFinite(n)&&n>=lo&&n<=hi?n:null;};
   if(d.steps!==undefined){const v=num(d.steps,0,100000);if(v===null)errors.push('步数超出 0~100000');else clean.steps=v;}
   if(d.sleep&&typeof d.sleep==='object'){
-    const m=num(d.sleep.min,0,1440);
-    if(m===null)errors.push('睡眠时长超出 0~1440');
-    else clean.sleep={bed:String(d.sleep.bed||''),wake:String(d.sleep.wake||''),min:m};
+    const sl=d.sleep;
+    // 增强模式：阶段数据优先（Core/Deep/REM/Awake，首字母大写归一为小写）
+    if(Array.isArray(sl.stages)&&sl.stages.length){
+      const TYPES={core:1,deep:1,rem:1,awake:1};
+      const stages=[];
+      sl.stages.forEach((s,i)=>{
+        if(!s||typeof s!=='object')return;
+        const t=String(s.type||'').toLowerCase();
+        if(!TYPES[t]){errors.push('睡眠第'+(i+1)+'段类型无效：'+s.type);return;}
+        if(isNaN(Date.parse(s.start))||isNaN(Date.parse(s.end))){
+          errors.push('睡眠第'+(i+1)+'段时间格式无效');return;
+        }
+        if(Date.parse(s.end)<=Date.parse(s.start)){
+          errors.push('睡眠第'+(i+1)+'段结束早于开始');return;
+        }
+        stages.push({type:t,start:s.start,end:s.end});
+      });
+      if(stages.length)clean.sleep={stages};
+    }
+    // 基础模式：只有时长+中断（无阶段时走 Apple 50/30/20）
+    // 若传了 stages 但全部无效，不再走基础兜底，避免误导性的"时长超出"报错
+    const hasStages=Array.isArray(sl.stages)&&sl.stages.length>0;
+    if(!clean.sleep&&!hasStages){
+      const m=num(sl.min,0,1440);
+      if(m!==null){
+        const bed=/^\d{1,2}:\d{2}$/.test(sl.bed||'')?sl.bed:'';
+        clean.sleep={min:m,awake:num(sl.awake,0,20)||0,bed};
+      }else errors.push('睡眠时长超出 0~1440');
+    }
   }
   if(Array.isArray(d.ex)){
     clean.ex=[];
@@ -1533,12 +1581,24 @@ function applyHealthData(data){
     applied.push('步数 '+data.steps);
   }
   if(data.sleep){
-    DB.sleep[d]=Object.assign({},DB.sleep[d],{
-      bed:data.sleep.bed||'23:00',wake:data.sleep.wake||'07:00',
-      lat:15,awake:0,q:Math.min(5,Math.max(1,Math.round(data.sleep.min/90)||3)),
-      note:DB.sleep[d]&&DB.sleep[d].note?DB.sleep[d].note:''
-    });
-    applied.push('睡眠 '+data.sleep.min+' 分钟');
+    if(data.sleep.stages){
+      // 增强模式：只存 stages（旧字段已全部移除）
+      DB.sleep[d]={stages:data.sleep.stages};
+      const sm=sleepSummary(data.sleep.stages);
+      applied.push('睡眠 '+sm.sleep.toFixed(0)+' 分钟（'+data.sleep.stages.length+' 段）');
+    }else{
+      // 基础模式：时长 + 中断 + 入睡时刻（就寝规律累积用）
+      DB.sleep[d]={min:data.sleep.min,awake:data.sleep.awake||0,bed:data.sleep.bed||''};
+      applied.push('睡眠 '+data.sleep.min+' 分钟');
+    }
+    // 记录就寝时间到本地历史（规律分用算术平均）
+    const bedT=data.sleep.stages?sleepSummary(data.sleep.stages).bed:data.sleep.bed;
+    if(bedT&&/^\d{1,2}:\d{2}$/.test(bedT)){
+      try{
+        const hist=JSON.parse(localStorage.getItem('bio_bedtime_hist')||'[]');
+        hist.push(bedT);localStorage.setItem('bio_bedtime_hist',JSON.stringify(hist.slice(-30)));
+      }catch(e){}
+    }
   }
   if(data.ex&&data.ex.length){
     // 覆盖：快捷指令传的是"今天全部"快照，先清掉当天旧的导入记录，保留手动记录
