@@ -596,7 +596,7 @@
       </div>
       <div id="healthPanel" style="display:none;margin-top:12px;padding:12px;border:1px dashed rgba(201,138,46,.4);border-radius:12px;background:rgba(255,248,235,.5);">
         <div class="hint" style="margin:0 0 8px;">用 iOS 快捷指令读健康 App 数据（步数/睡眠/运动），运行后粘贴到这里；或让快捷指令直接打开带参数的链接自动导入。体重/身高请到设置页手动填写（健康 App 读取不稳定）。</div>
-        <textarea id="healthImportText" rows="3" placeholder='{"steps":8123,"sleep":{"min":450},"ex":[{"t":"跑步","min":30,"kcal":280}]}' style="width:100%;font-family:monospace;font-size:12px;"></textarea>
+        <textarea id="healthImportText" rows="3" placeholder='{"steps":8123,"sleep":{"min":450},"ex":[{"t":"跑步","min":30,"kcal":280}]}' onpaste="setTimeout(uiImportHealth,0)" style="width:100%;font-family:monospace;font-size:12px;"></textarea>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
           <a class="btn a" href="https://www.icloud.com/shortcuts/e672131c376c4e07a40ec5683448a3ef" target="_blank" rel="noopener" style="font-size:12.5px;padding:6px;text-decoration:none;display:inline-block;">📲 获取快捷指令</a>
           <button class="btn ghost" style="font-size:12.5px;padding:6px;" onclick="uiImportHealth()">✅ 解析并导入</button>
@@ -1535,19 +1535,8 @@ const SESSION_GAP_MIN=120;
 
 /* 睡眠聚合：各阶段分钟 + 总睡眠 + 卧床 + 入睡时刻（最早 start 的本地 HH:MM） */
 
-function parseHealthPayload(text){
-  let raw=String(text||'').trim();
-  if(!raw)return {ok:false,errors:['数据为空']};
-  // 若传入的是完整 URL，取 health 参数
-  try{
-    if(/^https?:\/\//i.test(raw)){
-      const v=new URL(raw).searchParams.get('health');
-      if(v)raw=decodeURIComponent(v);
-    }
-  }catch(e){}
-  let d;
-  try{d=JSON.parse(raw);}catch(e){return {ok:false,errors:['JSON 格式错误：'+e.message]};}
-  if(!d||typeof d!=='object')return {ok:false,errors:['数据不是对象']};
+/* 单条 payload 解析：输入已是对象，返回 {data,errors}。批量与单条共用，口径一致。 */
+function parseHealthItem(d){
   const errors=[],clean={};
   const date=/^\d{4}-\d{2}-\d{2}$/.test(d.d||'')?d.d:TODAY;
   clean.d=date;
@@ -1594,10 +1583,42 @@ function parseHealthPayload(text){
       clean.ex.push({t:String(x.t||'运动'),min:mi||0,kcal:kc||0});
     });
   }
-  return {ok:true,data:clean,errors};
+  return {ok:true,data:clean,errors:errors};
 }
-/* 应用解析后的数据到 DB；逐字段写入，末尾统一 save + 渲染 */
-function applyHealthData(data){
+/* 外层解析：接受 JSON 文本 / 完整 URL / 单条对象 / {List:[...]} 批量。
+   批量时每项各自带 d（日期），逐项解析； totality 汇总由调用方处理。 */
+function parseHealthPayload(text){
+  let raw=String(text||'').trim();
+  if(!raw)return {ok:false,errors:['数据为空']};
+  // 若传入的是完整 URL，取 health 参数
+  try{
+    if(/^https?:\/\//i.test(raw)){
+      const v=new URL(raw).searchParams.get('health');
+      if(v)raw=decodeURIComponent(v);
+    }
+  }catch(e){}
+  let d;
+  try{d=JSON.parse(raw);}catch(e){return {ok:false,errors:['JSON 格式错误：'+e.message]};}
+  if(!d||typeof d!=='object'||Array.isArray(d))return {ok:false,errors:['数据必须是对象']};
+  // 批量：{"List":[{...},{...}]} —— 每项独立解析，日期各自取 d
+  if(Array.isArray(d.List)){
+    if(!d.List.length)return {ok:true,batch:[],errors:['List 为空']};
+    const batch=d.List.map((x,i)=>{
+      if(!x||typeof x!=='object'||Array.isArray(x))return {ok:false,errors:['第'+(i+1)+'项不是对象']};
+      return parseHealthItem(x);
+    });
+    // 元数据容错：循环次数/开始时间等附带信息不参与导入，仅记录提示
+    const notes=[];
+    if(d.count!==undefined&&Number(d.count)!==d.List.length)
+      notes.push('声明循环次数 '+d.count+' 与 List 长度 '+d.List.length+' 不符，按实际 List 导入');
+    return {ok:true,batch:batch,errors:notes};
+  }
+  // 单条（兼容旧格式）
+  const r=parseHealthItem(d);
+  return {ok:true,data:r.data,errors:r.errors};
+}
+/* 应用单条到 DB（不 save / 不 render，供单条与批量共用） */
+function applyHealthOne(data){
   const d=data.d||TODAY;let applied=[];
   if(data.steps!==undefined){
     const st=DB.steps[d]||(DB.steps[d]={goal:8000,logs:[],synced:0});
@@ -1648,26 +1669,51 @@ function applyHealthData(data){
       const touched=[['steps',d],['sleep',d],['ex',d]];
       touched.forEach(([b,k])=>localStorage.setItem('bio_ts_'+b+'_'+k,String(Date.now())));
     }catch(e){}
-    save();loadSettings();renderAll();
   }
   return applied;
+}
+/* 统一收尾：批量逐条写 DB 后只 save / render 一次 */
+function finishHealthImport(){
+  save();loadSettings();renderAll();
+}
+/* 把解析结果落到 DB，返回 {lines, bad}；lines 带日期前缀便于批量核对 */
+function commitHealthResult(r){
+  const lines=[],bad=[];
+  if(r.batch){
+    r.batch.forEach((item,i)=>{
+      if(r.errors&&r.errors.length&&i===0)r.errors.forEach(e=>bad.push(e));
+      if(!item.ok){bad.push('第'+(i+1)+'项：'+item.errors.join('；'));return;}
+      const a=applyHealthOne(item.data);
+      const tag='【'+(item.data.d||TODAY)+'】';
+      if(a.length)lines.push(tag+a.join('、'));
+      if(item.errors&&item.errors.length)bad.push(tag+item.errors.join('；'));
+    });
+  }else if(r.data){
+    const a=applyHealthOne(r.data);
+    const tag=(r.data.d&&r.data.d!==TODAY)?('【'+r.data.d+'】'):'';
+    if(a.length)lines.push(tag+a.join('、'));
+    if(r.errors&&r.errors.length)r.errors.forEach(e=>bad.push(e));
+  }
+  if(lines.length)finishHealthImport();
+  return {lines:lines,bad:bad};
 }
 function uiImportHealth(){
   const el=document.getElementById('healthImportText'),msg=document.getElementById('healthImportMsg');
   const r=parseHealthPayload(el&&el.value);
   if(!r.ok){if(msg)msg.textContent='❌ '+r.errors.join('；');return;}
-  const applied=applyHealthData(r.data);
-  const dayTag=(r.data.d&&r.data.d!==TODAY)?('【'+r.data.d+'】'):'';
-  if(msg)msg.textContent=applied.length
-    ?('✅ 已导入'+dayTag+'：'+applied.join('、')+(r.errors.length?'（跳过：'+r.errors.join('；')+'）':''))
-    :('⚠️ 没有可导入的字段'+(r.errors.length?'：'+r.errors.join('；'):''));
+  const n=r.batch?r.batch.filter(x=>x.ok).length:(r.data?1:0);
+  const res=commitHealthResult(r);
+  if(msg)msg.textContent=res.lines.length
+    ?('✅ 已导入 '+n+' 天：'+res.lines.join(' ｜ ')+(res.bad.length?'（跳过：'+res.bad.join('；')+'）':''))
+    :('⚠️ 没有可导入的字段'+(res.bad.length?'：'+res.bad.join('；'):''));
 }
 async function uiPasteHealth(){
+  const el=document.getElementById('healthImportText');
   try{
     const t=await navigator.clipboard.readText();
-    const el=document.getElementById('healthImportText');
+    if(!t||!t.trim()){alert('剪贴板里没有纯文本。快捷指令请把字典转成文本后复制，或手动粘贴到文本框');return;}
     if(el){el.value=t;uiImportHealth();}
-  }catch(e){alert('无法读取剪贴板，请手动粘贴到文本框');}
+  }catch(e){alert('无法读取剪贴板：快捷指令输出的可能是数据对象而非纯文本。请把结果转成文本，或手动粘贴到文本框');}
 }
 /* 启动时处理 URL ?health= 参数：导入后立即从地址栏清除，避免重复导入与隐私残留 */
 function consumeHealthUrlParam(){
@@ -1677,13 +1723,15 @@ function consumeHealthUrlParam(){
     if(!v)return;
     const r=parseHealthPayload(v);
     if(r.ok){
-      const applied=applyHealthData(r.data);
+      const n=r.batch?r.batch.filter(x=>x.ok).length:(r.data?1:0);
+      const res=commitHealthResult(r);
       u.searchParams.delete('health');
       history.replaceState(null,'',u.pathname+u.search+u.hash);
       setTimeout(()=>{
         const m=document.getElementById('healthImportMsg');
-        const dayTag=(r.data.d&&r.data.d!==TODAY)?('【'+r.data.d+'】'):'';
-        if(m)m.textContent='✅ 已从快捷指令自动导入'+dayTag+'：'+(applied.join('、')||'无有效字段');
+        if(m)m.textContent=res.lines.length
+          ?('✅ 已从快捷指令自动导入 '+n+' 天：'+res.lines.join(' ｜ ')+(res.bad.length?'（跳过：'+res.bad.join('；')+'）':''))
+          :('⚠️ 自动导入没有可导入的字段'+(res.bad.length?'：'+res.bad.join('；'):''));
       },300);
     }
   }catch(e){console.warn('[health] url param ignored',e);}
