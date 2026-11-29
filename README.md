@@ -33,11 +33,32 @@ bio-tracker/
   index.html                  # 骨架 + UI + 启动区
   manifest.webmanifest / icon.svg / sw.js   # PWA
   js/core/{util,bus,store,sync}.js          # 工具 / 事件总线 / 存储 / 同步
-  js/ai/guard.js              # 防幻觉统计与 Mock
+  js/ai/pybridge.js           # JS → Python 桥（计算全在 Python）
+  js/ai/pyverify.js           # JS/Python 一致性验证（教学演示）
   js/schedule/bridge.js       # 行动建议 → 日程 JSON
+  py/main.py                  # Python 计算内核（唯一计算真源）
+  tools/embed_py.mjs          # 把 py/main.py 同步进 index.html
+  tools/setup_offline_engine.py # 换设备时装本地离线引擎
   cloudfunctions/bio-api/     # 云函数：AI 代理 + 账号鉴权同步
   cloudbase/migrations/       # PG 建表迁移（版本化）
 ```
+
+## 开发约定（换设备继续开发必读）
+
+1. **Python 是真源**：所有计算逻辑写进 `py/main.py`，**不要直接改 index.html 里的内联 Python**。
+2. **改完必须同步**：每次修改 `py/main.py` 后，在项目根目录运行
+   ```
+   node tools/embed_py.mjs
+   ```
+   把源码同步进 `index.html` 的 `<script type="text/plain" id="py-src">` 块。忘了这步 = 页面跑的还是旧逻辑。
+3. **JS 只做渲染/交互**：计算已全部搬去 Python（commit `341fe4d`），JS 侧不留计算函数。
+4. **环境只要 Node + Python**：无 npm 依赖。`node` 跑同步脚本，`python` 跑引擎安装/本地服务器。
+5. **离线引擎不在 git**：`vendor/py-v2/`（约 13MB）被 `.gitignore` 排除，新设备需跑
+   ```
+   python tools/setup_offline_engine.py
+   ```
+   或在有网时从旧设备拷贝该目录。详见《离线答辩使用指南.md》。
+6. **版本号**：`index.html` 里所有 `?v=NN` 需与最新提交一致；改了 js/py 记得统一升版本避免缓存。
 
 ## 使用流程
 
