@@ -822,21 +822,11 @@
             <div class="field"><label>起床时间</label><input type="time" id="waketime" value="07:00"></div>
           </div>
           <div class="form-row">
-            <div class="field"><label>入睡耗时（分钟）</label>
-              <input type="number" id="latency" value="15" min="0" max="240" oninput="previewSleep()"></div>
             <div class="field"><label>夜醒次数</label>
               <input type="number" id="awake" value="0" min="0" max="10" oninput="previewSleep()"></div>
-            <div class="field"><label>醒来感受</label>
-              <select id="quality" onchange="previewSleep()">
-                <option value="5">😄 神清气爽</option><option value="4">🙂 还不错</option>
-                <option value="3" selected>😐 一般</option><option value="2">😪 有点累</option>
-                <option value="1">😵 很疲惫</option>
-              </select></div>
           </div>
-          <div class="field" style="margin-bottom:12px;"><label>备注（可选）</label>
-            <input type="text" id="sNote" placeholder="比如：睡前刷手机 / 喝了咖啡 / 做梦多"></div>
           <div id="sPreview" class="picked show" style="background:rgba(255,255,255,.7);border:1px dashed rgba(181,72,90,.35);color:var(--ink-soft);">
-            填好上面的信息，这里会实时算出时长、睡眠效率和评分
+            填好上面的信息，这里会实时算出时长和评分
           </div>
           <button class="btn" style="margin-top:12px;" onclick="addSleep()">保存昨晚的记录</button>
         </div>
@@ -885,7 +875,7 @@
             <span>就寝规律参考（历史70% + 目标30%）</span>
           </div>
           <div style="font-size:12px;color:var(--ink-soft);margin-top:12px;line-height:1.9;">
-            卧床 <b id="sInbed">--</b> ｜ 实际睡眠 <b id="sReal">--</b> ｜ 效率 <b id="sEff">--</b>
+            卧床 <b id="sInbed">--</b> ｜ 实际睡眠 <b id="sReal">--</b>
           </div>
         </div>
 
@@ -1293,14 +1283,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=21"></script>
-<script src="./js/core/util.js?v=21"></script>
-<script src="./js/core/bus.js?v=21"></script>
-<script src="./js/core/store.js?v=21"></script>
-<script src="./js/core/auth.js?v=21"></script>
-<script src="./js/core/sync.js?v=21"></script>
-<script src="./js/ai/guard.js?v=21"></script>
-<script src="./js/schedule/bridge.js?v=21"></script>
+<script src="./js/ai/pyverify.js?v=22"></script>
+<script src="./js/core/util.js?v=22"></script>
+<script src="./js/core/bus.js?v=22"></script>
+<script src="./js/core/store.js?v=22"></script>
+<script src="./js/core/auth.js?v=22"></script>
+<script src="./js/core/sync.js?v=22"></script>
+<script src="./js/ai/guard.js?v=22"></script>
+<script src="./js/schedule/bridge.js?v=22"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -2392,13 +2382,12 @@ function bedRef(hist){
   return avg*0.7+target*0.3;
 }
 function previewSleep(){
-  // 手动录入 = 基础模式：上床/起床算时长，入睡耗时并入夜醒估计
+  // 手动录入 = 基础模式：上床/起床跨度作为睡眠时长
   const bed=document.getElementById('bedtime').value,wake=document.getElementById('waketime').value;
   let mins=(+wake.slice(0,2)*60+ +wake.slice(3))-(+bed.slice(0,2)*60+ +bed.slice(3));
   if(mins<=0)mins+=1440;
-  const lat=+document.getElementById('latency').value||0;
-  const awake=(+document.getElementById('awake').value||0)+(lat>30?1:0);
-  const r={min:Math.max(0,mins-lat),awake,bed};
+  const awake=+document.getElementById('awake').value||0;
+  const r={min:mins,awake,bed};
   const P=pyCall('sleep_score',{r:r,bed_hist:bedHist(),bed_target:bedTarget()});
   const c=P.ok ? P.data : sleepCalc(r,bedHist());  // Python 优先，JS 降级
   if(!c)return;
@@ -2411,9 +2400,8 @@ function addSleep(){
   const bed=document.getElementById('bedtime').value,wake=document.getElementById('waketime').value;
   let mins=(+wake.slice(0,2)*60+ +wake.slice(3))-(+bed.slice(0,2)*60+ +bed.slice(3));
   if(mins<=0)mins+=1440;
-  const lat=+document.getElementById('latency').value||0;
-  const awake=(+document.getElementById('awake').value||0)+(lat>30?1:0);
-  DB.sleep[d]={min:Math.max(0,mins-lat),awake,bed};   // 基础模式结构
+  const awake=+document.getElementById('awake').value||0;
+  DB.sleep[d]={min:mins,awake,bed};   // 基础模式结构
   rebuildBedHist();
   save();renderAll();
 }
@@ -2426,10 +2414,10 @@ function renderSleep(){
     document.getElementById('sScore').textContent=cur.score;
     document.getElementById('sLevel').textContent=cur.grade;
     document.getElementById('sRing').setAttribute('stroke-dashoffset',C2*(1-cur.score/100));
-    // 五个子项随模式变化：增强显示深睡/REM，基础显示时长/效率
+    // 五个子项随模式变化：增强显示深睡/REM；基础仅三项有分，后两项留空
     const bars=cur.mode==='增强'
       ? [['时长',cur.sDur],['规律',cur.sReg],['中断',cur.sAw],['深睡',cur.sDeep],['REM',cur.sRem]]
-      : [['时长',cur.sDur],['规律',cur.sReg],['中断',cur.sAw],['效率',cur.eff],['—',0]];
+      : [['时长',cur.sDur],['规律',cur.sReg],['中断',cur.sAw],['—',0],['—',0]];
     bars.forEach((x,i)=>{
       const l=document.getElementById('sl'+(i+1)),b=document.getElementById('sc'+(i+1)),v=document.getElementById('sv'+(i+1));
       if(l)l.textContent=x[0];
@@ -2438,7 +2426,6 @@ function renderSleep(){
     });
     document.getElementById('sInbed').textContent=cur.hib+'h';
     document.getElementById('sReal').textContent=cur.h+'h';
-    document.getElementById('sEff').textContent=cur.eff+'%';
     // 阶段明细（仅增强模式）
     const box=document.getElementById('sleepStages');
     if(box){
@@ -2467,20 +2454,18 @@ function buildSleepTips(){
   const cs=ks.map(k=>sleepCalc(DB.sleep[k],hist));
   const avgH=cs.reduce((a,b)=>a+b.h,0)/cs.length;
   const avgS=cs.reduce((a,b)=>a+b.score,0)/cs.length;
-  const avgEff=cs.reduce((a,b)=>a+b.eff,0)/cs.length;
   // 晚睡改为数值比较（旧字符串比较有 '23:30'<'05:00' 的字典序 bug）
   const late=cs.filter(c=>{const m=bedMinutes(c.bed);return m!==null&&(m%1440>=23*60+45||m%1440<5*60);}).length;
   const awDays=cs.filter(c=>c.awakeN>=2).length;
   const bedSet={};cs.forEach(c=>bedSet[c.bed]=1);
   const irreg=Object.keys(bedSet).length>=5;
 
-  out.push(`近 7 天平均睡 <b>${avgH.toFixed(1)} 小时</b>，睡眠评分 <b>${Math.round(avgS)}</b> 分，平均效率 <b>${Math.round(avgEff)}%</b>。`);
+  out.push(`近 7 天平均睡 <b>${avgH.toFixed(1)} 小时</b>，睡眠评分 <b>${Math.round(avgS)}</b> 分。`);
   if(avgH<7) out.push(`时长偏少（目标 7–9 小时），每天差 ${(7-avgH).toFixed(1)} 小时，一周就欠下约 ${((7-avgH)*7).toFixed(1)} 小时的「睡眠债」。建议把上床时间提前 20 分钟试试。`);
   else if(avgH>9) out.push(`睡得偏多（${avgH.toFixed(1)} 小时）。睡太久也会让人昏沉，如果白天依然困，优先看睡眠质量而不是继续加时长。`);
   else out.push(`时长达标 👍 平均 ${avgH.toFixed(1)} 小时在 7–9 小时的健康区间内。`);
   if(late>=3) out.push(`有 <b>${late} 天在 23:45 后才上床</b>。入睡时间偏晚会压缩深睡，是当前最值得先改的一件事。`);
   if(awDays>=3) out.push(`<b>${awDays} 天夜醒 2 次以上</b>，睡眠连续性被切断。留意睡前饮水量、房间温度和噪音。`);
-  if(avgEff<80&&avgEff>0) out.push(`睡眠效率 <b>${Math.round(avgEff)}%</b>（健康值 85% 以上），卧床时间长但实际睡得少，建议困了再上床，别在床上刷手机。`);
   if(irreg) out.push(`作息不太规律：7 天里上床时间不一致。固定起床时间比固定入睡时间更容易做到，先从起床时间入手。`);
   if(!out.length||out.length<2) out.push(`整体还不错，保持现在的节奏就好。`);
   document.getElementById('sleepTips').innerHTML=out.map((x,i)=>
@@ -4548,6 +4533,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=21"></script>
+<script src="./js/ai/pybridge.js?v=22"></script>
 </body>
 </html>
