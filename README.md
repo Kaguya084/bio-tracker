@@ -2,21 +2,24 @@
 
 > *Codename: **K · Project Labyrinth***
 
-[![Version](https://img.shields.io/badge/version-v0.2.0--beta-blue.svg)]()
+[![Version](https://img.shields.io/badge/version-v0.3.0--beta-blue.svg)]()
 [![Status](https://img.shields.io/badge/status-beta-orange.svg)]()
-[![Tech](https://img.shields.io/badge/Tech-VanillaJS%20%2B%20CloudBase-yellow.svg)]()
+[![Tech](https://img.shields.io/badge/Tech-VanillaJS%20%2B%20PyScript%2FPyodide%20%2B%20CloudBase-yellow.svg)]()
 [![License](https://img.shields.io/badge/license-MIT-green.svg)]()
 
 > 不做数据看板，做数字健康的行动闭环。把散落的记录，变成 AI 的洞察，最终送进会响的日历。
 
 将「健康记录（饮食/睡眠/运动/步数/心情）」「AI 行为分析」「跨设备同步」「日程落地（.ics 导出）」串成一条链路。拒绝制造焦虑，只提供可执行的反馈。
 
-> ⚠️ **当前状态：v0.2 Beta**
-> 已完成单文件 → 模块化拆分；云同步与服务端 AI 代理为**代码就绪、待部署配置**状态（见下方「部署前必读」）。未配置时全部功能以纯本地 / 离线 Mock 正常运行。
+> ⚠️ **当前状态：v0.3 Beta**
+> 已完成单文件 → 模块化拆分 → **计算全量迁移至浏览器内 Python（PyScript/Pyodide）**；新增多段睡眠切分与午睡识别、完全离线的本地答辩方案。云同步与服务端 AI 代理仍为**代码就绪、待部署配置**状态。未配置时全部功能以纯本地 / 离线 Mock 正常运行。
 
 ## 核心特性
 
-- 🧩 **模块化架构**：核心层（util / bus / store / sync）+ AI 守卫 + 日程桥接 + 业务模块，`index.html` 仅作骨架与入口。
+- 🐍 **浏览器内 Python 计算内核**：所有统计/评分逻辑唯一真源是 `py/main.py`，经 PyScript/Pyodide 在浏览器里跑；JS 只做渲染与交互（commit `341fe4d` 起）。
+- 🧩 **模块化架构**：核心层（util / bus / store / sync）+ Python 桥 + 日程桥接 + 业务模块，`index.html` 仅作骨架与入口。
+- 🛰️ **完全离线可用**：引擎本地化到 `vendor/py-v2/`，断网时用 localhost 打开，所有计算照常运行（详见《离线答辩使用指南.md》）。
+- 😴 **睡眠多段识别**：一次导入含多段睡眠时只取当天起床那段；Apple 的短午睡（空 type 段）自动识别并归到发生当天。
 - 🤖 **AI 双轨引擎**：部署云函数后由服务端代理 DeepSeek（密钥不进前端）；未部署或网络异常时自动降级到离线规则引擎（Mock）。演示永不翻车。
 - 🛡️ **三条防幻觉硬规则**：
   - **缺失 ≠ 0**：没记录的日子不按 0 计算，不进均值，不判未达标。
@@ -39,6 +42,10 @@ bio-tracker/
   py/main.py                  # Python 计算内核（唯一计算真源）
   tools/embed_py.mjs          # 把 py/main.py 同步进 index.html
   tools/setup_offline_engine.py # 换设备时装本地离线引擎
+  vendor/py-v2/               # 本地 PyScript/Pyodide 引擎（13MB，不在 git）
+  离线答辩启动.bat             # 一键起本地服务器（断网演示）
+  离线答辩使用指南.md          # 离线/换设备/兜底方案
+  交接_给我.md / 交接_给Agent.md # 项目交接快照
   cloudfunctions/bio-api/     # 云函数：AI 代理 + 账号鉴权同步
   cloudbase/migrations/       # PG 建表迁移（版本化）
 ```
@@ -59,6 +66,18 @@ bio-tracker/
    ```
    或在有网时从旧设备拷贝该目录。详见《离线答辩使用指南.md》。
 6. **版本号**：`index.html` 里所有 `?v=NN` 需与最新提交一致；改了 js/py 记得统一升版本避免缓存。
+
+## 文档索引
+
+| 文档 | 给谁看 | 内容 |
+|---|---|---|
+| 本文件 `README.md` | 所有人 | 项目说明 + 开发约定 |
+| `交接_给我.md` | K | 通俗版现状、待办与时间线 |
+| `交接_给Agent.md` | 接手的 Agent | 技术快照、架构、坑、命令、硬约束 |
+| `离线答辩使用指南.md` | 答辩现场 | 断网启动、换设备、兜底方案 |
+| `健康数据导入指南_开发者版.md` | 快捷指令开发者 | JSON 数据格式与字段规则（工作区上级目录） |
+
+> 换设备新开会话时，第一句让 Agent 读 `交接_给Agent.md` 并复述，再派活。
 
 ## 使用流程
 
