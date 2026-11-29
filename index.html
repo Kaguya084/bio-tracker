@@ -1283,14 +1283,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=22"></script>
-<script src="./js/core/util.js?v=22"></script>
-<script src="./js/core/bus.js?v=22"></script>
-<script src="./js/core/store.js?v=22"></script>
-<script src="./js/core/auth.js?v=22"></script>
-<script src="./js/core/sync.js?v=22"></script>
-<script src="./js/ai/guard.js?v=22"></script>
-<script src="./js/schedule/bridge.js?v=22"></script>
+<script src="./js/ai/pyverify.js?v=23"></script>
+<script src="./js/core/util.js?v=23"></script>
+<script src="./js/core/bus.js?v=23"></script>
+<script src="./js/core/store.js?v=23"></script>
+<script src="./js/core/auth.js?v=23"></script>
+<script src="./js/core/sync.js?v=23"></script>
+<script src="./js/ai/guard.js?v=23"></script>
+<script src="./js/schedule/bridge.js?v=23"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -2414,16 +2414,23 @@ function renderSleep(){
     document.getElementById('sScore').textContent=cur.score;
     document.getElementById('sLevel').textContent=cur.grade;
     document.getElementById('sRing').setAttribute('stroke-dashoffset',C2*(1-cur.score/100));
-    // 五个子项随模式变化：增强显示深睡/REM；基础仅三项有分，后两项留空
+    // 增强模式 5 项（含深睡/REM）；基础模式仅 3 项，隐藏第 4/5 行
     const bars=cur.mode==='增强'
       ? [['时长',cur.sDur],['规律',cur.sReg],['中断',cur.sAw],['深睡',cur.sDeep],['REM',cur.sRem]]
-      : [['时长',cur.sDur],['规律',cur.sReg],['中断',cur.sAw],['—',0],['—',0]];
+      : [['时长',cur.sDur],['规律',cur.sReg],['中断',cur.sAw]];
     bars.forEach((x,i)=>{
       const l=document.getElementById('sl'+(i+1)),b=document.getElementById('sc'+(i+1)),v=document.getElementById('sv'+(i+1));
       if(l)l.textContent=x[0];
       if(b)b.style.width=x[1]+'%';
       if(v)v.textContent=Math.round(x[1]);
+      const row=l&&l.closest('.score-row');
+      if(row)row.style.display='';
     });
+    for(let i=bars.length;i<5;i++){
+      const l=document.getElementById('sl'+(i+1));
+      const row=l&&l.closest('.score-row');
+      if(row)row.style.display='none';
+    }
     document.getElementById('sInbed').textContent=cur.hib+'h';
     document.getElementById('sReal').textContent=cur.h+'h';
     // 阶段明细（仅增强模式）
@@ -4533,6 +4540,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=22"></script>
+<script src="./js/ai/pybridge.js?v=23"></script>
 </body>
 </html>
