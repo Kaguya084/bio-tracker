@@ -581,13 +581,24 @@
         <button class="btn" onclick="syncSteps()">📱 一键同步</button>
       </div>
       <div class="quick">
+        <button class="qbtn custom" onclick="toggleHealthPanel()">📥 健康 App 一键导入</button>
         <button class="qbtn custom" id="liveStepBtn" onclick="toggleLiveStep()">▶ 实时计步</button>
         <button class="qbtn" onclick="addSteps(1000)">+1000 步</button>
         <button class="qbtn undo" onclick="undoSteps()">↩ 撤销</button>
       </div>
+      <div id="healthPanel" style="display:none;margin-top:12px;padding:12px;border:1px dashed rgba(201,138,46,.4);border-radius:12px;background:rgba(255,248,235,.5);">
+        <div class="hint" style="margin:0 0 8px;">用 iOS 快捷指令读健康 App 数据（步数/体重/身高/睡眠/运动），运行后粘贴到这里；或让快捷指令直接打开带参数的链接自动导入。</div>
+        <textarea id="healthImportText" rows="3" placeholder='{"d":"2026-11-29","steps":8123,"weight":60.5,...}' style="width:100%;font-family:monospace;font-size:12px;"></textarea>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+          <button class="btn ghost" style="font-size:12.5px;padding:6px;" onclick="uiImportHealth()">✅ 解析并导入</button>
+          <button class="btn ghost" style="font-size:12.5px;padding:6px;" onclick="uiPasteHealth()">📋 从剪贴板粘贴</button>
+        </div>
+        <div class="hint" id="healthImportMsg" style="margin-top:8px;"></div>
+      </div>
       <p class="hint">📱 <b>同步手机健康中心</b>：在健康 App 里复制今日步数，粘贴到上面点「一键同步」即可，1 秒完成；
+        📥 <b>一键导入</b>：用 iOS 快捷指令读健康数据后导入（搭建步骤见工作区《健康数据导入指南_开发者版.md》）；
         ▶ <b>实时计步</b>：手机上打开本页并随身携带，会自动累计你走的每一步（需允许"动作"权限）。
-        受浏览器系统权限限制，网页无法直接读取健康中心的历史数据，以上是两种最快的免手动方案。</p>
+        受浏览器系统权限限制，网页无法直接读取健康中心的历史数据，以上是三种最快的免手动方案。</p>
     </div>
   </div>
 
@@ -1275,14 +1286,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=13"></script>
-<script src="./js/core/util.js?v=13"></script>
-<script src="./js/core/bus.js?v=13"></script>
-<script src="./js/core/store.js?v=13"></script>
-<script src="./js/core/auth.js?v=13"></script>
-<script src="./js/core/sync.js?v=13"></script>
-<script src="./js/ai/guard.js?v=13"></script>
-<script src="./js/schedule/bridge.js?v=13"></script>
+<script src="./js/ai/pyverify.js?v=14"></script>
+<script src="./js/core/util.js?v=14"></script>
+<script src="./js/core/bus.js?v=14"></script>
+<script src="./js/core/store.js?v=14"></script>
+<script src="./js/core/auth.js?v=14"></script>
+<script src="./js/core/sync.js?v=14"></script>
+<script src="./js/ai/guard.js?v=14"></script>
+<script src="./js/schedule/bridge.js?v=14"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -1468,6 +1479,114 @@ function renderSteps(){
   else if(logSum>0)hint+=' · 来源：本页记录';
   if(liveOn&&liveCount>0)hint=`⌚ 实时计步中… 已检测 ${liveCount} 步 ｜ ${hint}`;
   document.getElementById('stepHint').textContent=hint;
+}
+/* ---------- 健康 App 数据导入（iOS 快捷指令桥接：URL 参数 / 剪贴板） ---------- */
+const HEALTH_FIELDS=['steps','weight','height','sleep','ex'];
+function toggleHealthPanel(){
+  const p=document.getElementById('healthPanel');
+  if(p)p.style.display=(p.style.display==='none')?'':'none';
+}
+/* 解析约定 JSON；支持外层 URL 编码。部分字段失败不影响其他字段 */
+function parseHealthPayload(text){
+  let raw=String(text||'').trim();
+  if(!raw)return {ok:false,errors:['数据为空']};
+  // 若传入的是完整 URL，取 health 参数
+  try{
+    if(/^https?:\/\//i.test(raw)){
+      const v=new URL(raw).searchParams.get('health');
+      if(v)raw=decodeURIComponent(v);
+    }
+  }catch(e){}
+  let d;
+  try{d=JSON.parse(raw);}catch(e){return {ok:false,errors:['JSON 格式错误：'+e.message]};}
+  if(!d||typeof d!=='object')return {ok:false,errors:['数据不是对象']};
+  const errors=[],clean={};
+  const date=/^\d{4}-\d{2}-\d{2}$/.test(d.d||'')?d.d:TODAY;
+  clean.d=date;
+  const num=(v,lo,hi)=>{const n=Number(v);return Number.isFinite(n)&&n>=lo&&n<=hi?n:null;};
+  if(d.steps!==undefined){const v=num(d.steps,0,100000);if(v===null)errors.push('步数超出 0~100000');else clean.steps=v;}
+  if(d.weight!==undefined){const v=num(d.weight,20,300);if(v===null)errors.push('体重超出 20~300');else clean.weight=v;}
+  if(d.height!==undefined){const v=num(d.height,80,250);if(v===null)errors.push('身高超出 80~250');else clean.height=v;}
+  if(d.sleep&&typeof d.sleep==='object'){
+    const m=num(d.sleep.min,0,1440);
+    if(m===null)errors.push('睡眠时长超出 0~1440');
+    else clean.sleep={bed:String(d.sleep.bed||''),wake:String(d.sleep.wake||''),min:m};
+  }
+  if(Array.isArray(d.ex)){
+    clean.ex=[];
+    d.ex.forEach((x,i)=>{
+      if(!x||typeof x!=='object')return;
+      const mi=num(x.min,0,1440),kc=num(x.kcal,0,5000);
+      if(mi===null&&kc===null){errors.push('运动第'+(i+1)+'项数值无效');return;}
+      clean.ex.push({t:String(x.t||'运动'),min:mi||0,kcal:kc||0});
+    });
+  }
+  return {ok:true,data:clean,errors};
+}
+/* 应用解析后的数据到 DB；逐字段写入，末尾统一 save + 渲染 */
+function applyHealthData(data){
+  const d=data.d||TODAY;let applied=[];
+  if(data.steps!==undefined){
+    const st=DB.steps[d]||(DB.steps[d]={goal:8000,logs:[],synced:0});
+    st.synced=data.steps;
+    st.logs.push({t:'健康 App 导入',v:data.steps,ts:Date.now()});
+    applied.push('步数 '+data.steps);
+  }
+  if(data.weight!==undefined){DB.settings.weight=data.weight;applied.push('体重 '+data.weight+'kg');}
+  if(data.height!==undefined){DB.settings.height=data.height;applied.push('身高 '+data.height+'cm');}
+  if(data.sleep){
+    DB.sleep[d]=Object.assign({},DB.sleep[d],{
+      bed:data.sleep.bed||'23:00',wake:data.sleep.wake||'07:00',
+      lat:15,awake:0,q:Math.min(5,Math.max(1,Math.round(data.sleep.min/90)||3)),
+      note:DB.sleep[d]&&DB.sleep[d].note?DB.sleep[d].note:''
+    });
+    applied.push('睡眠 '+data.sleep.min+' 分钟');
+  }
+  if(data.ex&&data.ex.length){
+    const arr=DB.ex[d]||(DB.ex[d]=[]);
+    data.ex.forEach(x=>arr.push({t:x.t,min:x.min,int:'中',kcal:x.kcal,note:'健康 App 导入'}));
+    applied.push('运动 '+data.ex.length+' 项');
+  }
+  if(applied.length){
+    // 写入时间戳，避免随后 Sync.pull() 用云端旧值覆盖刚导入的数据
+    try{
+      const touched=[['steps',d],['bodyProfile','_all'],['sleep',d],['ex',d]];
+      touched.forEach(([b,k])=>localStorage.setItem('bio_ts_'+b+'_'+k,String(Date.now())));
+    }catch(e){}
+    save();loadSettings();renderAll();
+  }
+  return applied;
+}
+function uiImportHealth(){
+  const el=document.getElementById('healthImportText'),msg=document.getElementById('healthImportMsg');
+  const r=parseHealthPayload(el&&el.value);
+  if(!r.ok){if(msg)msg.textContent='❌ '+r.errors.join('；');return;}
+  const applied=applyHealthData(r.data);
+  if(msg)msg.textContent=applied.length
+    ?('✅ 已导入：'+applied.join('、')+(r.errors.length?'（跳过：'+r.errors.join('；')+'）':''))
+    :('⚠️ 没有可导入的字段'+(r.errors.length?'：'+r.errors.join('；'):''));
+}
+async function uiPasteHealth(){
+  try{
+    const t=await navigator.clipboard.readText();
+    const el=document.getElementById('healthImportText');
+    if(el){el.value=t;uiImportHealth();}
+  }catch(e){alert('无法读取剪贴板，请手动粘贴到文本框');}
+}
+/* 启动时处理 URL ?health= 参数：导入后立即从地址栏清除，避免重复导入与隐私残留 */
+function consumeHealthUrlParam(){
+  try{
+    const u=new URL(location.href);
+    const v=u.searchParams.get('health');
+    if(!v)return;
+    const r=parseHealthPayload(v);
+    if(r.ok){
+      const applied=applyHealthData(r.data);
+      u.searchParams.delete('health');
+      history.replaceState(null,'',u.pathname+u.search+u.hash);
+      setTimeout(()=>{const m=document.getElementById('healthImportMsg');if(m)m.textContent='✅ 已从快捷指令自动导入：'+(applied.join('、')||'无有效字段');},300);
+    }
+  }catch(e){console.warn('[health] url param ignored',e);}
 }
 function syncSteps(){
   const el=document.getElementById('stepSyncInput');
@@ -3673,6 +3792,7 @@ initExSelect();
 loadSettings();
 loadProfile();
 renderAll();
+consumeHealthUrlParam();  // iOS 快捷指令 URL 参数自动导入（导入后清参数）
 /* 恢复 CloudBase 会话：有登录则自动拉取云端数据一次 */
 if(typeof Auth!=='undefined'){
   Auth.restore().then(u=>{
@@ -4178,6 +4298,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=13"></script>
+<script src="./js/ai/pybridge.js?v=14"></script>
 </body>
 </html>
