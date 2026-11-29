@@ -587,8 +587,8 @@
         <button class="qbtn undo" onclick="undoSteps()">↩ 撤销</button>
       </div>
       <div id="healthPanel" style="display:none;margin-top:12px;padding:12px;border:1px dashed rgba(201,138,46,.4);border-radius:12px;background:rgba(255,248,235,.5);">
-        <div class="hint" style="margin:0 0 8px;">用 iOS 快捷指令读健康 App 数据（步数/体重/身高/睡眠/运动），运行后粘贴到这里；或让快捷指令直接打开带参数的链接自动导入。</div>
-        <textarea id="healthImportText" rows="3" placeholder='{"d":"2026-11-29","steps":8123,"weight":60.5,...}' style="width:100%;font-family:monospace;font-size:12px;"></textarea>
+        <div class="hint" style="margin:0 0 8px;">用 iOS 快捷指令读健康 App 数据（步数/睡眠/运动），运行后粘贴到这里；或让快捷指令直接打开带参数的链接自动导入。体重/身高请到设置页手动填写（健康 App 读取不稳定）。</div>
+        <textarea id="healthImportText" rows="3" placeholder='{"steps":8123,"sleep":{"min":450},"ex":[{"t":"跑步","min":30,"kcal":280}]}' style="width:100%;font-family:monospace;font-size:12px;"></textarea>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
           <button class="btn ghost" style="font-size:12.5px;padding:6px;" onclick="uiImportHealth()">✅ 解析并导入</button>
           <button class="btn ghost" style="font-size:12.5px;padding:6px;" onclick="uiPasteHealth()">📋 从剪贴板粘贴</button>
@@ -1286,14 +1286,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=16"></script>
-<script src="./js/core/util.js?v=16"></script>
-<script src="./js/core/bus.js?v=16"></script>
-<script src="./js/core/store.js?v=16"></script>
-<script src="./js/core/auth.js?v=16"></script>
-<script src="./js/core/sync.js?v=16"></script>
-<script src="./js/ai/guard.js?v=16"></script>
-<script src="./js/schedule/bridge.js?v=16"></script>
+<script src="./js/ai/pyverify.js?v=17"></script>
+<script src="./js/core/util.js?v=17"></script>
+<script src="./js/core/bus.js?v=17"></script>
+<script src="./js/core/store.js?v=17"></script>
+<script src="./js/core/auth.js?v=17"></script>
+<script src="./js/core/sync.js?v=17"></script>
+<script src="./js/ai/guard.js?v=17"></script>
+<script src="./js/schedule/bridge.js?v=17"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
    同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
@@ -1505,8 +1505,6 @@ function parseHealthPayload(text){
   clean.d=date;
   const num=(v,lo,hi)=>{const n=Number(v);return Number.isFinite(n)&&n>=lo&&n<=hi?n:null;};
   if(d.steps!==undefined){const v=num(d.steps,0,100000);if(v===null)errors.push('步数超出 0~100000');else clean.steps=v;}
-  if(d.weight!==undefined){const v=num(d.weight,20,300);if(v===null)errors.push('体重超出 20~300');else clean.weight=v;}
-  if(d.height!==undefined){const v=num(d.height,80,250);if(v===null)errors.push('身高超出 80~250');else clean.height=v;}
   if(d.sleep&&typeof d.sleep==='object'){
     const m=num(d.sleep.min,0,1440);
     if(m===null)errors.push('睡眠时长超出 0~1440');
@@ -1534,8 +1532,6 @@ function applyHealthData(data){
     st.logs.push({t:'健康 App 导入',v:data.steps,ts:Date.now()});
     applied.push('步数 '+data.steps);
   }
-  if(data.weight!==undefined){DB.settings.weight=data.weight;applied.push('体重 '+data.weight+'kg');}
-  if(data.height!==undefined){DB.settings.height=data.height;applied.push('身高 '+data.height+'cm');}
   if(data.sleep){
     DB.sleep[d]=Object.assign({},DB.sleep[d],{
       bed:data.sleep.bed||'23:00',wake:data.sleep.wake||'07:00',
@@ -1555,7 +1551,7 @@ function applyHealthData(data){
   if(applied.length){
     // 写入时间戳，避免随后 Sync.pull() 用云端旧值覆盖刚导入的数据
     try{
-      const touched=[['steps',d],['bodyProfile','_all'],['sleep',d],['ex',d]];
+      const touched=[['steps',d],['sleep',d],['ex',d]];
       touched.forEach(([b,k])=>localStorage.setItem('bio_ts_'+b+'_'+k,String(Date.now())));
     }catch(e){}
     save();loadSettings();renderAll();
@@ -4308,6 +4304,6 @@ try:
 except Exception as _e:
     print('[py] bootstrap failed:', _e)
 </script>
-<script src="./js/ai/pybridge.js?v=16"></script>
+<script src="./js/ai/pybridge.js?v=17"></script>
 </body>
 </html>
