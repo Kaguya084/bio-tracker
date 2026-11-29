@@ -41,6 +41,11 @@ coverage/
 # cloudbase/migrations/ 是版本化迁移，必须入库。
 # API Key 存于云端环境变量，不存本地文件；导出的备份 JSON 不含密钥。
 
+# ========== 本地离线答辩用 PyScript/Pyodide 引擎（约 13MB，不入库） ==========
+# 仅答辩现场断网时用；通过本地 HTTP 服务器加载
+vendor/pyscript/
+!vendor/pyscript/README.md
+
 # Python 缓存
 __pycache__/
 *.py[cod]
