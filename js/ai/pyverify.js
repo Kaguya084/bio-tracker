@@ -70,6 +70,18 @@ function showParity() {
     (x.py ? x.py.minutes + '分/' + x.py.valid + '天' : '—') +
     (x.diffs && x.diffs.length ? ' ｜ 差异:' + x.diffs.join(',') : '')
   );
+  /* 计划规则引擎 v2 自测（17 组，含 P0 修复用例）：统计双实现对照之外，
+     把引擎自身的断言结果也放到页面上，答辩可直接展示 */
+  let engineText = '';
+  try {
+    const T = pyCall('self_test', {});
+    if (T.ok && T.data) {
+      const bad = (T.data.cases || []).filter(c => !c.ok);
+      engineText = '\n—— 计划规则引擎自测（Python 侧） ——\n'
+        + '通过：' + T.data.passed + '/' + T.data.total
+        + (bad.length ? '\n' + bad.map(c => '  ❌ ' + c.name).join('\n') : '（全部通过）');
+    }
+  } catch (e) {}
   const w = window.open('', '_blank');
   if (!w) { alert('弹窗被拦截'); return; }
   w.document.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title>JS / Python 一致性验证</title>' +
@@ -79,7 +91,8 @@ function showParity() {
     (warn ? '<p style="background:#fff4e0;border-left:4px solid #c98a2e;padding:10px 14px;white-space:pre-wrap">' +
       warn.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</p>' : '') +
     '<p>一致率：<b>' + r.passed + '/' + r.total + '</b>（同一规格的 JS 与 Python 实现对照）</p>' +
-    '<pre>' + lines.map(s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')).join('\n') + '</pre>' +
+    '<pre>' + (lines.join('\n') + '\n' + engineText)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</pre>' +
     '</body></html>');
   w.document.close();
 }

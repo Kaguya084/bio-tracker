@@ -25,6 +25,12 @@ try { Object.assign(DB, JSON.parse(localStorage.getItem(K) || '{}')); } catch (e
 DB.water = DB.water || {}; DB.sleep = DB.sleep || {}; DB.diet = DB.diet || {};
 DB.ex = DB.ex || {}; DB.foods = DB.foods || [];
 DB.sportPlans = DB.sportPlans || []; DB.sportFeedbacks = DB.sportFeedbacks || [];
+
+/* 计划规则引擎 v2：给旧计划条目补稳定 id（新计划由 Python 生成时自带）。
+   反馈此后优先按 action_id 关联；旧反馈仍按 item_index 兼容。 */
+DB.sportPlans.forEach(p => {
+  ((p && p.items) || []).forEach((it, i) => { if (it && !it.id) it.id = 'a' + (i + 1); });
+});
 DB.steps = DB.steps || {}; DB.journal = DB.journal || {};
 DB.sleepHist = DB.sleepHist || [];  // 就寝时间历史（睡眠规律分用算术平均）
 

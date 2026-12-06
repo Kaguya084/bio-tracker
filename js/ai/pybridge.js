@@ -117,3 +117,39 @@ function pyWaterTotal(logs){
   const P=pyCall('water_total',{logs:logs||[]});
   return P.ok?P.data:0;
 }
+
+/* ===== 计划规则引擎 v2 包装层（对应 py/main.py 分区二·B）=====
+   JS 侧不实现引擎，只做转调与空值兜底。v2 契约要点：
+   - 行动带稳定 id（a1/a2），反馈优先 action_id，兼容 item_index
+   - 计划对象含 base_actions（未叠 context 的骨架），context 只应用一次
+   - sp_apply_context 返回 {actions, applied}（不再是裸数组）
+   - sp_revise_actions 返回含 warnings；sp_free_slots 可能返回 []
+   - busy_slots 支持 '上午' / '07:00 起床后' / '周一 晚上' 三种写法 */
+function pyPlanBuild(profile){
+  const P=pyCall('sp_build_actions',{profile:profile||{}});
+  return P.ok?P.data:[];               // 返回 [] = 无可用空档，UI 提示调整忙碌时段
+}
+function pyPlanRevise(plan, feedbacks, profile){
+  const P=pyCall('sp_revise_actions',{plan:plan||{},feedbacks:feedbacks||[],profile:profile||{}});
+  return P.ok?P.data:{actions:[],change_log:[],warnings:['Python 未就绪，本次未调整']};
+}
+function pyPlanDecisionContext(db, today, weekDays, start, end){
+  const P=pyCall('sp_decision_context',{db:db||{},today:today,week_days:weekDays||null,start:start||null,end:end||null});
+  return P.ok?P.data:null;
+}
+function pyPlanApplyContext(actions, context, profile){
+  const P=pyCall('sp_apply_context',{actions:actions||[],context:context||{},profile:profile||null});
+  return P.ok?P.data:{actions:(actions||[]),applied:{}};
+}
+function pyPlanAdvise(profile, summary, context){
+  const P=pyCall('sp_advise_skeleton',{profile:profile||{},summary:summary||{},context:context||{}});
+  return P.ok?P.data:null;
+}
+function pyPlanReviseSkeleton(plan, feedbacks, profile, context){
+  const P=pyCall('sp_revise_skeleton',{plan:plan||{},feedbacks:feedbacks||[],profile:profile||{},context:context||{}});
+  return P.ok?P.data:null;
+}
+function pyPlanFreeSlots(profile){
+  const P=pyCall('sp_free_slots',{profile:profile||{}});
+  return P.ok?P.data:[];
+}

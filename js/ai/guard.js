@@ -157,7 +157,9 @@ function spToPayload(s){
       range: w.range,
       minutes: w.has_data ? w.minutes : null,
       target: w.target,
-      met: w.has_data ? w.met : null,
+      /* v2 对齐 Python：不完整自然周（不满 7 天）的 met 置 null，
+         避免 AI 把"只记录了 1 天就达标"误读成整周达标 */
+      met: (w.has_data && w.has_full_week) ? w.met : null,
       has_data: w.has_data
     })),
     insufficient: s.insufficient,
