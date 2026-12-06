@@ -1,7 +1,7 @@
 /* =================================================================
-   CloudBase HTTP Function bio-api —— bio-tracker 服务端代理
-   1) POST /ai   —— 代理 DeepSeek（需登录）
-   2) POST /sync —— 按 CloudBase Auth 用户 ID(uid) 隔离的 push/pull（需登录）
+   CloudBase HTTP Function bio-api —— bio-tracker 服务端同步代理
+   POST /sync —— 按 CloudBase Auth 用户 ID(uid) 隔离的 push/pull（需登录）
+   （拍照识热量的 DeepSeek 调用已改为前端直连，服务端 AI 代理已移除）
    鉴权：前端 Authorization: Bearer <CloudBase session access_token>
          云函数 GET /auth/v1/user/me 验签取 sub 作为 owner_uid
    数据访问：https://{envId}.api.tcloudbasegateway.com/v1/rdb/rest/{table}
@@ -183,42 +183,6 @@ function pgRequest(method, table, query, body, extraHeaders) {
   });
 }
 
-/* ---------- AI 代理 ---------- */
-function callDeepSeek(systemPrompt, userPayload) {
-  return new Promise((resolve, reject) => {
-    const key = process.env.DEEPSEEK_API_KEY;
-    if (!key) return reject(new Error('服务端未配置 DEEPSEEK_API_KEY'));
-    const payload = JSON.stringify({
-      model: 'deepseek-chat',
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPayload }
-      ],
-      temperature: 0.3
-    });
-    const req = https.request({
-      hostname: 'api.deepseek.com', path: '/v1/chat/completions', method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + key,
-        'Content-Length': Buffer.byteLength(payload)
-      }, timeout: 20000
-    }, resp => {
-      let raw = '';
-      resp.on('data', c => raw += c);
-      resp.on('end', () => {
-        if (resp.statusCode < 200 || resp.statusCode >= 300)
-          return reject(new Error('DeepSeek HTTP ' + resp.statusCode + ': ' + raw.slice(0, 120)));
-        try { resolve(JSON.parse(raw).choices[0].message.content); } catch (e) { reject(e); }
-      });
-    });
-    req.on('error', reject);
-    req.on('timeout', () => req.destroy(new Error('DeepSeek 请求超时')));
-    req.write(payload);
-    req.end();
-  });
-}
-
 /* ---------- 同步（按 uid 隔离） ---------- */
 const enc = s => encodeURIComponent(s);
 
@@ -287,7 +251,7 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // 统一鉴权：/ai 与 /sync 都必须带有效 token
+    // 统一鉴权：/sync 必须带有效 token
     const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     if (!token) return sendJson(res, 401, { ok: false, error: '未登录' }, req);
     let uid;
@@ -295,10 +259,6 @@ const server = http.createServer(async (req, res) => {
     catch (e) { return sendJson(res, 401, { ok: false, error: '登录已过期，请重新登录' }, req); }
 
     const body = await readJsonBody(req);
-    if (pathname.endsWith('/ai')) {
-      if (!body.system || !body.payload) throw new Error('ai 参数不完整');
-      return sendJson(res, 200, { ok: true, text: await callDeepSeek(body.system, body.payload) }, req);
-    }
     if (pathname.endsWith('/sync')) {
       if (body.op === 'push') return sendJson(res, 200, { ok: true, data: await syncPush(body, uid) }, req);
       if (body.op === 'pull') return sendJson(res, 200, { ok: true, data: await syncPull(body, uid) }, req);

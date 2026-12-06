@@ -598,11 +598,12 @@
         <div class="hint" style="margin:0 0 8px;">用 iOS 快捷指令读健康 App 数据（步数/睡眠/运动），运行后粘贴到这里；或让快捷指令直接打开带参数的链接自动导入。体重/身高请到设置页手动填写（健康 App 读取不稳定）。</div>
         <textarea id="healthImportText" rows="3" placeholder='{"steps":8123,"sleep":{"min":450},"ex":[{"t":"跑步","min":30,"kcal":280}]}' onpaste="setTimeout(uiImportHealth,0)" style="width:100%;font-family:monospace;font-size:12px;"></textarea>
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
-          <a class="btn a" href="https://www.icloud.com/shortcuts/e672131c376c4e07a40ec5683448a3ef" target="_blank" rel="noopener" style="font-size:12.5px;padding:6px;text-decoration:none;display:inline-block;">📲 获取快捷指令</a>
+          <a class="btn a" href="https://www.icloud.com/shortcuts/66d4a1baed234538ad59bae7771051e7" target="_blank" rel="noopener" style="font-size:12.5px;padding:6px;text-decoration:none;display:inline-block;">📲 获取单条指令 (AutoBio)</a>
+          <a class="btn a" href="https://www.icloud.com/shortcuts/fc46b34b83f54cc8a061ec814c618950" target="_blank" rel="noopener" style="font-size:12.5px;padding:6px;text-decoration:none;display:inline-block;">📲 获取批量指令 (MultiAutoBio)</a>
           <button class="btn ghost" style="font-size:12.5px;padding:6px;" onclick="uiImportHealth()">✅ 解析并导入</button>
           <button class="btn ghost" style="font-size:12.5px;padding:6px;" onclick="uiPasteHealth()">📋 从剪贴板粘贴</button>
         </div>
-        <div class="hint" style="margin-top:8px;">📲 在 iPhone 上点「获取快捷指令」会跳转到「快捷指令」App 添加；添加后运行它，即可自动导入或复制结果粘贴到上方。</div>
+        <div class="hint" style="margin-top:8px;">📲 在 iPhone 上点任一「获取指令」按钮会跳转到「快捷指令」App 添加：单条版 (AutoBio) 用于当天数据，批量版 (MultiAutoBio) 用于汇总多天。添加后运行它，即可自动导入或复制结果粘贴到上方。</div>
         <div class="hint" id="healthImportMsg" style="margin-top:8px;"></div>
       </div>
       <p class="hint">📱 <b>手动输入</b>：在微信中查看今日步数，输入到上面点「一键同步」即可；
@@ -1218,12 +1219,6 @@
               <option value="green">薄荷绿</option><option value="gold">日落金</option>
             </select></div>
         </div>
-        <div class="form-row">
-          <div class="field" style="flex: 1 1 100%;">
-            <label>AI 服务 <span class="hint" style="display:inline; margin:0;">(密钥由服务端托管，前端不再保存；未部署云端时自动使用离线模板)</span></label>
-            <input type="text" id="aiMode" value="服务端托管 / 离线降级" readonly style="opacity:.75;">
-          </div>
-        </div>
         <button class="btn" onclick="saveSettings();renderAll();">保存设置</button>
       </div>
       <div class="card">
@@ -1334,8 +1329,8 @@
 <script src="./js/core/sync.js?v=30"></script>
 <script src="./js/schedule/bridge.js?v=30"></script>
 <script>
-/* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数）
-   同步已可直接用；AI 需服务端配置 DEEPSEEK_API_KEY 后才生效，否则自动降级离线模板。 */
+/* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数，仅提供 /sync）
+   拍照识热量的 DeepSeek 调用在前端直连，不经过此地址。 */
 window.AI_ENDPOINT = 'https://project-labyrinth-d4dsyd0c9116e7-1539331770.ap-shanghai.app.tcloudbase.com/api';
 window.SYNC_ENDPOINT = window.AI_ENDPOINT;
 /* =================================================================
@@ -3270,7 +3265,7 @@ function loadSettings(){
   set('act',s.act||1.55);set('adj',s.adj!==undefined?s.adj:0);
   set('goalMin',s.goalMin||30);set('goalKcal',s.goalKcal||200);
   set('bedTargetInput',bedTarget());
-  // apiKey 已从前端移除（服务端托管）；清理历史遗留的明文密钥
+  // 清理历史遗留字段：Key 现独立存 localStorage(bio_deepseek_key)，不进 DB.settings
   if(s.apiKey){delete s.apiKey;save();}
   applyTheme(s.theme);
 }
@@ -3287,7 +3282,7 @@ function saveSettings(){
   s.end=val('rmEnd')||'22:00';
   s.goalMin=+val('goalMin')||30;
   s.goalKcal=+val('goalKcal')||200;
-  delete s.apiKey; // 服务端托管，前端不再保存密钥
+  delete s.apiKey; // Key 独立存 localStorage，不写进 DB.settings
   if(DB.water[TODAY])DB.water[TODAY].goal=s.goal;
   applyTheme(s.theme);save();renderAll();
 }
@@ -3416,7 +3411,7 @@ async function uiSyncPull(){
   catch(e){syncMsg('拉取失败：'+e.message+'（本地数据未受影响）');}
 }
 function exportData(){
-  // 安全：API Key 不随备份离开本机（阶段 3 将由服务端托管后彻底移除该字段）
+  // 安全：Key 存独立 localStorage，不随备份离开本机
   const safe=JSON.parse(JSON.stringify(DB));
   if(safe.settings) delete safe.settings.apiKey;
   const url=URL.createObjectURL(new Blob([JSON.stringify(safe,null,2)],{type:'application/json'}));
@@ -3774,8 +3769,7 @@ window.addEventListener('pyboost:ready',()=>{
 <button class="py-src-btn" onclick="showPySource()" title="查看浏览器内运行的 Python 源码">🐍 查看 Python 源码</button>
 <button class="py-src-btn" style="bottom:88px;" onclick="showParity()" title="JS 与 Python 双实现一致性验证">✓ 验证一致性</button>
 <!-- 源码内联块：由 node tools/embed_py.mjs 从 py/main.py 同步；file:// 下无法 fetch 本地 .py -->
-<script type="text/plain" id="py-src">
-# =================================================================
+<script type="text/plain" id="py-src"># =================================================================
 # 校园健康助手 · 浏览器内 Python 计算内核（改进版：计划规则引擎 v2）
 # 课程：计算思维与Python语言 —— 作业演示
 #
@@ -4952,10 +4946,15 @@ def water_total(logs):
 
 
 def ex_stat(items):
-    """单日运动汇总：分钟 + 消耗。"""
+    """单日运动汇总：分钟 + 消耗。
+    异常值（超 ANOMALY_RANGE 的 min）不参与统计——与 sp_summarize_exercise
+    和界面「异常与缺失：保留但不统计」口径一致，图表也不会画出异常柱。"""
     total_m, total_k = 0, 0
     for it in items or []:
-        total_m += to_float(it.get('min'), 0) or 0
+        m = to_float(it.get('min'))
+        if is_anomalous('min', m):
+            continue
+        total_m += m or 0
         total_k += to_float(it.get('kcal'), 0) or 0
     return {'min': total_m, 'kcal': total_k}
 

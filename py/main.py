@@ -1175,10 +1175,15 @@ def water_total(logs):
 
 
 def ex_stat(items):
-    """单日运动汇总：分钟 + 消耗。"""
+    """单日运动汇总：分钟 + 消耗。
+    异常值（超 ANOMALY_RANGE 的 min）不参与统计——与 sp_summarize_exercise
+    和界面「异常与缺失：保留但不统计」口径一致，图表也不会画出异常柱。"""
     total_m, total_k = 0, 0
     for it in items or []:
-        total_m += to_float(it.get('min'), 0) or 0
+        m = to_float(it.get('min'))
+        if is_anomalous('min', m):
+            continue
+        total_m += m or 0
         total_k += to_float(it.get('kcal'), 0) or 0
     return {'min': total_m, 'kcal': total_k}
 
