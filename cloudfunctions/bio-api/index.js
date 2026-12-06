@@ -186,43 +186,37 @@ function pgRequest(method, table, query, body, extraHeaders) {
 /* ---------- 同步（按 uid 隔离） ---------- */
 const enc = s => encodeURIComponent(s);
 
+/* 全量快照模式：每个 owner_uid 只存一行（bucket=_snapshot, rec_key=_all）。
+   上传 = 删除该用户全部旧行 + 插入一份完整快照（天然支持删除传播）；
+   拉取 = 直接返回该行快照。多端合并由调用方在"拉取以云端为准"的前提下使用。 */
+const SNAP_BUCKET = '_snapshot';
+const SNAP_KEY = '_all';
+
 async function syncPush(body, uid) {
-  const { device_id, changes } = body;
-  if (!device_id || !Array.isArray(changes)) throw new Error('push 参数不完整');
-  const results = [];
-  for (const ch of changes) {
-    const { bucket, rec_key, payload, updated_at, deleted } = ch;
-    if (!bucket || !rec_key || typeof updated_at !== 'number') continue;
-    const q = 'owner_uid=eq.' + enc(uid) + '&bucket=eq.' + enc(bucket) +
-              '&rec_key=eq.' + enc(rec_key) + '&select=id,updated_at&limit=1';
-    const old = await pgRequest('GET', 'health_sync', q);
-    const prev = Array.isArray(old) ? old[0] : null;
-    if (prev && Number(prev.updated_at) > updated_at) {
-      results.push({ bucket, rec_key, applied: false, reason: 'older' });
-      continue;
-    }
-    // sync_code 列仍为 NOT NULL（旧 schema 遗留），写空串占位；隔离完全用 owner_uid
-    const doc = {
-      owner_uid: uid, sync_code: '', device_id, bucket, rec_key,
-      payload: payload || {}, updated_at, deleted: !!deleted
-    };
-    if (prev && prev.id) await pgRequest('PATCH', 'health_sync', 'id=eq.' + enc(prev.id), doc);
-    else await pgRequest('POST', 'health_sync', '', doc, { 'Prefer': 'return=minimal' });
-    results.push({ bucket, rec_key, applied: true });
-  }
-  return results;
+  const { snapshot, updated_at } = body;
+  if (!snapshot || typeof updated_at !== 'number')
+    throw new Error('push 参数不完整');
+  // 1) 删除该用户的所有旧行（含旧版逐条记录 + 上一版快照），实现全量覆盖
+  await pgRequest('DELETE', 'health_sync',
+    'owner_uid=eq.' + enc(uid) + '&select=id', null, { 'Prefer': 'return=minimal' });
+  // 2) 写入新快照。仅保留现有列：owner_uid / bucket / rec_key / payload / updated_at
+  const doc = {
+    owner_uid: uid,
+    bucket: SNAP_BUCKET, rec_key: SNAP_KEY,
+    payload: snapshot, updated_at
+  };
+  await pgRequest('POST', 'health_sync', '', doc, { 'Prefer': 'return=minimal' });
+  return { applied: true };
 }
 
 async function syncPull(body, uid) {
-  const { since } = body;
-  let q = 'owner_uid=eq.' + enc(uid) +
-          '&select=bucket,rec_key,payload,updated_at,deleted&limit=1000';
-  if (since) q += '&updated_at=gt.' + enc(String(since));
+  const q = 'owner_uid=eq.' + enc(uid) +
+            '&bucket=eq.' + enc(SNAP_BUCKET) +
+            '&rec_key=eq.' + enc(SNAP_KEY) +
+            '&select=payload,updated_at&limit=1';
   const rows = await pgRequest('GET', 'health_sync', q);
-  return (Array.isArray(rows) ? rows : []).map(r => ({
-    bucket: r.bucket, rec_key: r.rec_key, payload: r.payload,
-    updated_at: r.updated_at, deleted: !!r.deleted
-  }));
+  const row = Array.isArray(rows) ? rows[0] : null;
+  return row ? { snapshot: row.payload, updated_at: Number(row.updated_at) } : null;
 }
 
 /* ---------- HTTP server（监听 9000） ---------- */

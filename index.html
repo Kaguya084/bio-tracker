@@ -3403,11 +3403,11 @@ async function uiRename(){
   catch(e){syncMsg('改名失败：'+friendlyAuthError(e.message));}
 }
 async function uiSyncPush(){
-  try{const r=await Sync.push();syncMsg(r.skipped?'请先登录。':('已上传 '+(r.applied||[]).length+' 条记录。'));}
+  try{const r=await Sync.push();syncMsg(r.skipped?'请先登录。':('已上传完整快照（'+(r.applied||0)+' 份）。'));}
   catch(e){syncMsg('上传失败：'+e.message+'（本地数据未受影响）');}
 }
 async function uiSyncPull(){
-  try{const r=await Sync.pull();syncMsg(r.skipped?'请先登录。':('已合并 '+r.applied+' 条记录。'));loadSettings();renderAll();}
+  try{const r=await Sync.pull();syncMsg(r.skipped?'请先登录。':(r.applied?'已拉取云端快照并覆盖本机数据。':'云端暂无快照，本机数据未变。'));loadSettings();renderAll();}
   catch(e){syncMsg('拉取失败：'+e.message+'（本地数据未受影响）');}
 }
 function exportData(){
