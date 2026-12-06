@@ -444,6 +444,13 @@
     padding:5px 11px;border-radius:16px;font-size:11px;cursor:pointer;
     background:rgba(255,255,255,.9);border:1px solid rgba(150,130,140,.3);color:var(--ink-soft);}
   .py-src-btn:hover{border-color:var(--rose);color:var(--rose);}
+  .dm-table{width:100%;border-collapse:collapse;font-size:12.5px;}
+  .dm-table th{text-align:left;padding:8px 9px;border-bottom:1px solid var(--border);color:var(--ink-soft);font-weight:600;white-space:nowrap;}
+  .dm-table td{padding:8px 9px;border-bottom:1px solid var(--border);vertical-align:top;}
+  .dm-table tbody tr:hover{background:rgba(201,138,46,.06);}
+  .dm-empty{text-align:center;color:var(--ink-soft);padding:28px 0!important;}
+  .dm-del{border:1px solid var(--border);background:transparent;color:#c0392b;border-radius:6px;padding:3px 8px;cursor:pointer;font-size:11.5px;white-space:nowrap;}
+  .dm-del:hover{border-color:#c0392b;background:rgba(192,57,43,.06);}
 </style>
 </head>
 <body>
@@ -553,6 +560,7 @@
     <div class="tab" data-p="sleep">😴 睡眠</div>
     <div class="tab" data-p="journal">😊 心情</div>
     <div class="tab" data-p="overview">📊 总览与建议</div>
+    <div class="tab" data-p="data">🗂 数据管理</div>
     <div class="tab" data-p="setting">⚙️ 设置</div>
   </div>
 
@@ -1303,6 +1311,50 @@
     </div>
   </div>
 
+  <div class="page" id="p-data">
+    <div class="card">
+      <h2>🗂 数据管理</h2>
+      <p class="hint" style="margin:0 0 14px;">按条件查找并精确删除记录。删除后点「☁️ 上传」即可同步到云端；日记只存本机，不参与同步。</p>
+      <div class="form-row" style="align-items:end;">
+        <div class="field"><label>数据类型</label>
+          <select id="dmType">
+            <option value="all">全部类型</option>
+            <option value="water">💧 饮水</option>
+            <option value="sleep">😴 睡眠</option>
+            <option value="diet">🍽 饮食</option>
+            <option value="ex">🏃 运动</option>
+            <option value="steps">👣 步数</option>
+            <option value="journal">😊 心情日记</option>
+            <option value="foods">🥗 食物库</option>
+            <option value="sportPlans">📋 运动计划</option>
+            <option value="sportFeedbacks">💬 运动反馈</option>
+            <option value="sportProfile">⚙️ 运动档案</option>
+          </select>
+        </div>
+        <div class="field"><label>起始日期</label><input type="date" id="dmFrom"></div>
+        <div class="field"><label>结束日期</label><input type="date" id="dmTo"></div>
+        <div class="field"><label>关键词</label><input type="text" id="dmKw" placeholder="匹配摘要与详情" onkeydown="if(event.key==='Enter')queryRecords()"></div>
+        <button class="btn" onclick="queryRecords()">🔍 查询</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0;">
+        <span class="hint" id="dmCount" style="margin:0;">共 0 条记录</span>
+        <button class="btn ghost" style="margin-left:auto;" onclick="dmSelectAll()">☑️ 全选</button>
+        <button class="btn ghost" onclick="dmClearSel()">☐ 取消全选</button>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="dm-table" id="dmTable">
+          <thead><tr><th style="width:34px;"></th><th>类型</th><th>日期</th><th>摘要</th><th>详情</th><th style="width:64px;">操作</th></tr></thead>
+          <tbody id="dmBody"><tr><td colspan="6" class="dm-empty">设置筛选条件后点「查询」</td></tr></tbody>
+        </table>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px;padding-top:14px;border-top:1px solid var(--border);">
+        <button class="btn ghost" style="color:#c0392b;" onclick="deleteSelectedRecords()">🗑 删除所选</button>
+        <button class="btn" onclick="dmUpload()">☁️ 上传同步</button>
+        <span class="hint" id="dmMsg" style="margin:0;align-self:center;"></span>
+      </div>
+    </div>
+  </div>
+
   <footer>校园健康助手 · 生活记录 → 数据解读 → 行动反馈<br>
     <span style="opacity:.7;">Project Labyrinth · 运动页规则基于 Streamlit 版三条硬规则移植</span>
   </footer>
@@ -1320,14 +1372,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=31"></script>
-<script src="./js/ai/pybridge.js?v=31"></script>
-<script src="./js/core/util.js?v=31"></script>
-<script src="./js/core/bus.js?v=31"></script>
-<script src="./js/core/store.js?v=31"></script>
-<script src="./js/core/auth.js?v=31"></script>
-<script src="./js/core/sync.js?v=31"></script>
-<script src="./js/schedule/bridge.js?v=31"></script>
+<script src="./js/ai/pyverify.js?v=32"></script>
+<script src="./js/ai/pybridge.js?v=32"></script>
+<script src="./js/core/util.js?v=32"></script>
+<script src="./js/core/bus.js?v=32"></script>
+<script src="./js/core/store.js?v=32"></script>
+<script src="./js/core/auth.js?v=32"></script>
+<script src="./js/core/sync.js?v=32"></script>
+<script src="./js/schedule/bridge.js?v=32"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数，仅提供 /sync）
    拍照识热量的 DeepSeek 调用在前端直连，不经过此地址。 */
@@ -1925,6 +1977,7 @@ document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>{
   if(t.dataset.p==='sport') renderSport();
   if(t.dataset.p==='journal') renderJournal();
   if(t.dataset.p==='home') renderSteps();
+  if(t.dataset.p==='data') queryRecords();
 });
 
 /* =================================================================
@@ -3469,6 +3522,126 @@ function clearAll(){
   dropSyncMeta('bio_ts_');dropSyncMeta('bio_sig_');  // 全清：否则旧时间戳会让云端拉取被 LWW 跳过
   save();renderAll();
 }
+
+/* =================================================================
+   数据管理：按条件查找 + 精确删除
+   行结构 {bucket, date, idx, summary, detail}
+   - 对象桶（water/sleep/steps/journal/sportProfile）：按日期整条删
+   - 数组桶（diet/ex 按日期内项；foods/sportPlans/sportFeedbacks 顶层）：按索引删
+   ================================================================= */
+const DM_LABEL={water:'💧 饮水',sleep:'😴 睡眠',diet:'🍽 饮食',ex:'🏃 运动',steps:'👣 步数',journal:'😊 日记',foods:'🥗 食物库',sportPlans:'📋 运动计划',sportFeedbacks:'💬 运动反馈',sportProfile:'⚙️ 运动档案'};
+let _dmRows=[];
+
+function dmSummary(bucket,date,val,idx){
+  try{
+    if(bucket==='water'){const logs=(val.logs||[]).map(x=>x.ml).filter(x=>x!=null);return logs.length?logs.join(' + ')+' ml':'无记录';}
+    if(bucket==='sleep'){const h=(val.stages||[]).reduce((a,s)=>a+Math.max(0,(new Date(s.end)-new Date(s.start))/6e4),0);return h?Math.round(h)+' 分钟':'无阶段数据';}
+    if(bucket==='diet'){return (val.n||'未命名')+' · '+Math.round(val.k||0)+' kcal';}
+    if(bucket==='ex'){return (val.t||'未填写')+' · '+(val.min!=null?val.min+' 分钟':'时长缺失');}
+    if(bucket==='steps'){const logs=val.logs||[];const sum=logs.reduce((a,x)=>a+(+x.v||0),0);return Math.max(+val.synced||0,sum)+' 步';}
+    if(bucket==='journal'){return '心情 '+(val.mood||'—')+(val.events&&val.events.length?' · 事件 '+val.events.length:'');}
+    if(bucket==='foods'){return (val.n||'未命名')+' · '+Math.round(val.k||0)+' kcal';}
+    if(bucket==='sportPlans'){return ((val.items&&val.items.length)||0)+' 条行动 · '+(val.created_at||'');}
+    if(bucket==='sportFeedbacks'){return (val.status||val.difficulty||'反馈')+(val.action_id?' · '+val.action_id:'');}
+    if(bucket==='sportProfile'){return (val.available_days_per_week||'—')+' 天/周 · '+(val.available_min_per_session||'—')+' 分钟/次';}
+  }catch(e){}
+  return '记录 '+(idx!=null?idx+1:'');
+}
+
+function collectDataRecords(type,from,to,kw){
+  const out=[];
+  const inRange=d=>{if(!from&&!to)return true;if(!d)return false;if(from&&d<from)return false;if(to&&d>to)return false;return true;};
+  const push=(bucket,date,val,idx)=>{
+    const summary=dmSummary(bucket,date,val,idx);
+    const detail=(typeof val==='object'&&val!==null)?JSON.stringify(val):String(val);
+    const needle=(summary+' '+detail).toLowerCase();
+    if(kw&&needle.indexOf(kw.toLowerCase())<0)return;
+    out.push({bucket,date:date||'—',idx:idx==null?null:idx,summary,detail});
+  };
+  const want=b=>type==='all'||type===b;
+  if(want('water'))Object.keys(DB.water||{}).forEach(d=>{if(inRange(d))push('water',d,DB.water[d]);});
+  if(want('sleep'))Object.keys(DB.sleep||{}).forEach(d=>{if(inRange(d))push('sleep',d,DB.sleep[d]);});
+  if(want('diet'))Object.keys(DB.diet||{}).forEach(d=>{if(inRange(d))(DB.diet[d]||[]).forEach((v,i)=>push('diet',d,v,i));});
+  if(want('ex'))Object.keys(DB.ex||{}).forEach(d=>{if(inRange(d))(DB.ex[d]||[]).forEach((v,i)=>push('ex',d,v,i));});
+  if(want('steps'))Object.keys(DB.steps||{}).forEach(d=>{if(inRange(d))push('steps',d,DB.steps[d]);});
+  if(want('journal'))Object.keys(DB.journal||{}).forEach(d=>{if(inRange(d))push('journal',d,DB.journal[d]);});
+  if(want('foods'))(DB.foods||[]).forEach((v,i)=>push('foods','',v,i));
+  if(want('sportPlans'))(DB.sportPlans||[]).forEach((v,i)=>push('sportPlans','',v,i));
+  if(want('sportFeedbacks'))(DB.sportFeedbacks||[]).forEach((v,i)=>push('sportFeedbacks','',v,i));
+  if(want('sportProfile')&&DB.sportProfile)push('sportProfile','',DB.sportProfile);
+  return out;
+}
+
+function dmRowHtml(r,i){
+  const d=r.detail.length>90?r.detail.slice(0,90)+'…':r.detail;
+  return '<tr><td><input type="checkbox" class="dm-chk" data-i="'+i+'"></td>'+
+    '<td>'+(DM_LABEL[r.bucket]||r.bucket)+'</td><td>'+esc(r.date)+'</td>'+
+    '<td>'+esc(r.summary)+'</td><td title="'+esc(r.detail)+'">'+esc(d)+'</td>'+
+    '<td><button class="dm-del" onclick="dmDeleteOne('+i+')">删除</button></td></tr>';
+}
+
+function queryRecords(){
+  const type=document.getElementById('dmType').value;
+  const from=document.getElementById('dmFrom').value;
+  const to=document.getElementById('dmTo').value;
+  const kw=(document.getElementById('dmKw').value||'').trim();
+  _dmRows=collectDataRecords(type,from,to,kw);
+  const body=document.getElementById('dmBody');
+  body.innerHTML=_dmRows.length?_dmRows.map(dmRowHtml).join(''):'<tr><td colspan="6" class="dm-empty">没有匹配的记录</td></tr>';
+  document.getElementById('dmCount').textContent='共 '+_dmRows.length+' 条记录';
+}
+
+function dmDeleteOne(i){
+  const r=_dmRows[i];if(!r)return;
+  if(!confirm('删除这条记录？\n'+DM_LABEL[r.bucket]+' · '+r.date+'\n'+r.summary))return;
+  dmApplyDelete([r]);
+}
+
+function dmApplyDelete(rows){
+  // 按 (桶,日期,索引) 分组，索引倒序删，避免 splice 造成偏移
+  const sorted=rows.slice().sort((a,b)=>{
+    const ka=a.bucket+'|'+a.date, kb=b.bucket+'|'+b.date;
+    if(ka<kb)return -1; if(ka>kb)return 1;
+    return (b.idx==null?-1:b.idx)-(a.idx==null?-1:a.idx);
+  });
+  sorted.forEach(r=>{
+    const b=r.bucket;
+    if(b==='sportProfile'){DB.sportProfile=null;return;}
+    if(b==='foods'||b==='sportPlans'||b==='sportFeedbacks'){
+      if(r.idx!=null&&DB[b])DB[b].splice(r.idx,1);
+      return;
+    }
+    if(b==='diet'||b==='ex'){
+      const arr=DB[b]&&DB[b][r.date];
+      if(arr&&r.idx!=null){arr.splice(r.idx,1);if(!arr.length)delete DB[b][r.date];}
+      return;
+    }
+    if(DB[b]&&r.date!=='—')delete DB[b][r.date];
+  });
+  save();renderAll();queryRecords();
+  dmMsg('已删除 '+rows.length+' 条。记得点「上传同步」更新云端。');
+}
+
+function dmSelectAll(){document.querySelectorAll('.dm-chk').forEach(c=>c.checked=true);}
+function dmClearSel(){document.querySelectorAll('.dm-chk').forEach(c=>c.checked=false);}
+
+function deleteSelectedRecords(){
+  const picked=[...document.querySelectorAll('.dm-chk')].filter(c=>c.checked).map(c=>_dmRows[+c.dataset.i]).filter(Boolean);
+  if(!picked.length){dmMsg('请先勾选要删除的记录。');return;}
+  if(!confirm('⚠️ 将删除选中的 '+picked.length+' 条记录，确定继续？'))return;
+  dmApplyDelete(picked);
+}
+
+async function dmUpload(){
+  try{
+    const r=await Sync.push();
+    dmMsg(r.skipped?'请先登录。':('上传成功，云端已更新。'));
+  }catch(e){dmMsg('上传失败：'+e.message);}
+}
+
+function dmMsg(t){const el=document.getElementById('dmMsg');if(el)el.textContent=t;}
+function renderDataManager(){}
+
 function renderStats(){
   const set=(id,v)=>{const el=document.getElementById(id); if(el) el.textContent=v;};
   set('cntW',Object.keys(DB.water).length);
