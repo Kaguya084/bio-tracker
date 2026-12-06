@@ -1,5 +1,5 @@
 /* 保守 Service Worker：HTML 网络优先（避免陈旧代码），静态资源缓存优先。 */
-const CACHE = 'bio-tracker-v35';
+const CACHE = 'bio-tracker-v36';
 /* 注意：CSS 目前仍内嵌在 index.html，未拆出 styles.css，故不列入预缓存。 */
 const ASSETS = [
   './js/core/util.js', './js/core/bus.js', './js/core/store.js',
