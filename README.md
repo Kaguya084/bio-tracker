@@ -78,12 +78,6 @@
 - iOS Safari 的通知不可靠，提醒降级为页内提示 + 声音。
 - 统计按自然周切分，跨周部分作为不完整周单独列出。
 
-**极客彩蛋**
-
-- 每个源码文件头都留有 `Project Labyrinth · bio-tracker` 签名。
-- 导出的 `.ics` 日历里写着 `PRODID:-//Project Labyrinth//Health Assistant//CN`。
-- 运动页底部埋了一行小字：规则基于 Streamlit 版三条硬规则移植。
-
 > 本项目由 AI 辅助开发，经人工审阅与调整。健康建议仅作参考，不替代专业医疗诊断。
 
 ---
