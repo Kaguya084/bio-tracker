@@ -1320,14 +1320,14 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=30"></script>
-<script src="./js/ai/pybridge.js?v=30"></script>
-<script src="./js/core/util.js?v=30"></script>
-<script src="./js/core/bus.js?v=30"></script>
-<script src="./js/core/store.js?v=30"></script>
-<script src="./js/core/auth.js?v=30"></script>
-<script src="./js/core/sync.js?v=30"></script>
-<script src="./js/schedule/bridge.js?v=30"></script>
+<script src="./js/ai/pyverify.js?v=31"></script>
+<script src="./js/ai/pybridge.js?v=31"></script>
+<script src="./js/core/util.js?v=31"></script>
+<script src="./js/core/bus.js?v=31"></script>
+<script src="./js/core/store.js?v=31"></script>
+<script src="./js/core/auth.js?v=31"></script>
+<script src="./js/core/sync.js?v=31"></script>
+<script src="./js/schedule/bridge.js?v=31"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数，仅提供 /sync）
    拍照识热量的 DeepSeek 调用在前端直连，不经过此地址。 */
