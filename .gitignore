@@ -50,3 +50,9 @@ vendor/py-v2/
 # Python 缓存
 __pycache__/
 *.py[cod]
+
+# ========== 本地专属文件区（PPT / 讲稿 / 交接 / 离线答辩 / Junction 索引） ==========
+ignorance/
+
+# ========== 工作记忆 / 会话上下文（绝不可入库） ==========
+.workbuddy/
