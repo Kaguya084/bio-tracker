@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>校园健康助手 · 喝水 · 饮食 · 睡眠 · 运动</title>
 <!-- PyScript：localhost 用本地内置引擎（完全离线答辩），公网用 CDN；版本锁死 -->
 <script>
@@ -108,6 +108,25 @@
   input,select,textarea{width:100%;padding:9px 11px;border:1px solid rgba(180,150,140,.28);border-radius:11px;
     font-size:14px;background:rgba(255,255,255,.72);outline:none;color:var(--ink);font-family:inherit;}
   input:focus,select:focus,textarea:focus{border-color:var(--rose);background:rgba(255,255,255,.95);}
+  /* ---------- 移动端表单适配（iOS 原生控件坑） ----------
+     - iOS Safari 的 date/time/select 有顽固默认样式，必须 -webkit-appearance:none
+     - font-size ≥16px 防止 iOS 聚焦时自动缩放页面
+     - .field 用 minmax(0,1fr) 代替固定 min-width，防止多列挤爆容器 */
+  @media(max-width:600px){
+    input,select,textarea{
+      -webkit-appearance:none;appearance:none;
+      -webkit-border-radius:11px;border-radius:11px;
+      font-size:16px;padding:8px 10px;min-width:0;
+    }
+    input[type="date"],input[type="time"],input[type="number"],select{
+      -webkit-appearance:none;appearance:none;
+      background-color:rgba(255,255,255,.72);
+    }
+    .form-row{display:flex;flex-direction:column;gap:8px;}
+    .field{min-width:0;width:100%;flex:none;}
+    .field label{font-size:11.5px;margin-bottom:3px;}
+    .btn{padding:9px 14px;font-size:13px;}
+  }
   .btn{background:linear-gradient(135deg,#c9576a,#a84054);color:#fff;border:none;border-radius:11px;
     padding:10px 20px;font-size:14px;cursor:pointer;transition:.2s;font-family:inherit;
     box-shadow:0 4px 12px rgba(168,64,84,.25);}
@@ -1378,15 +1397,15 @@
 <!-- 核心层：工具 → 事件总线 → 数据层 → 账号 → 同步（顺序不可颠倒，均使用全局 const）
      账号走自有云函数 /auth 代理，不引入 CloudBase SDK（体验版无法加安全域名） -->
 <!-- 版本号强制刷新缓存：改动 JS 时递增 v=N，避免浏览器加载旧脚本导致验证异常 -->
-<script src="./js/ai/pyverify.js?v=34"></script>
-<script src="./js/ai/pybridge.js?v=34"></script>
-<script src="./js/core/util.js?v=34"></script>
-<script src="./js/core/bus.js?v=34"></script>
-<script src="./js/core/store.js?v=34"></script>
-<script src="./js/core/healthParser.js?v=34"></script>
-<script src="./js/core/auth.js?v=34"></script>
-<script src="./js/core/sync.js?v=34"></script>
-<script src="./js/schedule/bridge.js?v=34"></script>
+<script src="./js/ai/pyverify.js?v=35"></script>
+<script src="./js/ai/pybridge.js?v=35"></script>
+<script src="./js/core/util.js?v=35"></script>
+<script src="./js/core/bus.js?v=35"></script>
+<script src="./js/core/store.js?v=35"></script>
+<script src="./js/core/healthParser.js?v=35"></script>
+<script src="./js/core/auth.js?v=35"></script>
+<script src="./js/core/sync.js?v=35"></script>
+<script src="./js/schedule/bridge.js?v=35"></script>
 <script>
 /* 云端地址：CloudBase HTTP 网关路由 /api（bio-api 函数，仅提供 /sync）
    拍照识热量的 DeepSeek 调用在前端直连，不经过此地址。 */
